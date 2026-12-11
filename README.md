@@ -1,6 +1,6 @@
 # 霓虹蛇行 / NEON SERPENT
 
-霓虹街机风网页贪吃蛇。本仓库当前处于 **M0 工程与设计系统** 阶段：已建立可运行、可验证的 Vite + React 19 + TypeScript strict 工程骨架。
+霓虹街机风网页贪吃蛇。本仓库当前处于 **M1 核心无尽可玩** 阶段：M0 工程骨架与设计系统已建立，纯逻辑引擎内核（固定 tick、确定性 RNG、蛇/食物/碰撞/连击/计分）已完成。
 
 完整设计文档见 [`AGENTS.md`](./AGENTS.md) 与 [`docs/README.md`](./docs/README.md)。
 
@@ -34,6 +34,7 @@ src/
 │   ├── shell/            # AppShell 状态机、Canvas 装饰背景
 │   └── screens/          # 主菜单、设置与各屏幕占位页
 ├── game/core/            # 纯 TS 引擎内核（无 DOM / React）
+├── game/systems/         # 食物、连击、计分等无副作用规则
 └── styles/               # 设计令牌与全局样式
 tests/
 ├── unit/                 # Vitest 单元测试

@@ -1,0 +1,74 @@
+/**
+ * Central tuning table. Every value here mirrors docs/03-core-gameplay.md §9;
+ * systems should never hard-code gameplay numbers of their own.
+ */
+import type { FoodKind } from './types';
+
+export const BOARD_COLS = 24;
+export const BOARD_ROWS = 18;
+export const CELL_PX = 40;
+
+export const START_LENGTH = 4;
+export const MAX_LENGTH = 120;
+export const MAX_SPEED_TPS = 20;
+export const MIN_SPEED_TPS = 2;
+export const INPUT_BUFFER_SIZE = 2;
+
+export const COMBO_WINDOW_SEC = 4.5;
+export const COMBO_MAX_MULT = 8;
+
+export const INVULN_AFTER_RESPAWN_SEC = 2.0;
+export const INVULN_AFTER_SHIELD_SEC = 1.0;
+export const DAMAGE_SCORE_PENALTY = 25;
+export const SURVIVAL_POINTS_PER_SEC = 2;
+export const SETTLEMENT_HEART_BONUS = 250;
+export const RESPAWN_DELAY_SEC = 0.35;
+export const RESPAWN_LENGTH = 4;
+
+export const GOLDEN_LIFETIME_SEC = 10;
+export const PRISM_LIFETIME_SEC = 8;
+export const FRAGMENT_LIFETIME_SEC = 6;
+export const GOLDEN_EVERY_FOODS = 6;
+export const PRISM_EVERY_FOODS = 10;
+
+export const FOOD_MIN_DIST_HEAD = 3;
+export const FOOD_MIN_DIST_RARE = 4;
+
+export const DEFAULT_SPEED_TPS = 5;
+export const ENDLESS_SPEED_STEP = 0.15;
+export const ENDLESS_FOODS_PER_STEP = 5;
+export const ENDLESS_SPEED_CAP = 14;
+export const ENDLESS_APPLE_COUNT = 2;
+export const ENDLESS_GOLDEN_EVERY_FOODS = 8;
+
+export const CAMPAIGN_HEARTS = 3;
+export const ENDLESS_HEARTS = 1;
+
+export const FRAGMENT_DROP_MAX = 3;
+
+export const FOOD_SCORES: Readonly<Record<FoodKind, number>> = {
+  apple: 10,
+  golden: 50,
+  prism: 30,
+  fragment: 5,
+  energy: 0,
+};
+
+export const FOOD_GROWTH: Readonly<Record<FoodKind, number>> = {
+  apple: 1,
+  golden: 2,
+  prism: 3,
+  fragment: 0,
+  energy: 0,
+};
+
+export const FOOD_LIFETIMES: Readonly<Record<FoodKind, number | null>> = {
+  apple: null,
+  golden: GOLDEN_LIFETIME_SEC,
+  prism: PRISM_LIFETIME_SEC,
+  fragment: FRAGMENT_LIFETIME_SEC,
+  energy: 12,
+};
+
+/** Safety cap for the optional fixed-step accumulator helper. */
+export const MAX_TICKS_PER_ADVANCE = 1000;

@@ -24,7 +24,7 @@ export function hashSeed(seed: string): number {
 
 /**
  * Deterministic RNG (xmur3 seed hash + mulberry32). The engine must never use
- * Math.random or wall-clock values, so every random decision goes through this.
+ * ambient randomness or wall-clock values; every random decision goes here.
  */
 export function createRng(seed: string): Rng {
   const seedHash = hashSeed(seed);
