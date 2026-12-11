@@ -39,12 +39,12 @@ flowchart LR
 - [ ] ESLint 9 flat config + Prettier；禁止 `any` 规则。
 - [ ] Vitest + Playwright 配置；`verify` 脚本。
 - [ ] 目录骨架（空文件可先占位，但不得留死代码）。
-- [ ] 设计令牌 `tokens.css`：色板、字号、间距、圆角、发光。
-- [ ] 全局样式：字体加载、背景、重置、`100dvh`、安全区。
-- [ ] `AppShell` + 屏幕状态机（Menu / Campaign / Game / Result / Settings / Stats 占位）。
-- [ ] 主菜单静态版：LOGO、模式入口、设置入口、进度摘要。
-- [ ] Canvas 背景：网格 + 装饰蛇（仅渲染，不接引擎）。
-- [ ] 响应式：桌面/移动断点；无横向滚动。
+- [x] 设计令牌 `tokens.css`：色板、字号、间距、圆角、发光。
+- [x] 全局样式：字体加载、背景、重置、`100dvh`、安全区。
+- [x] `AppShell` + 屏幕状态机（Menu / Campaign / Game / Result / Settings / Stats 占位）。
+- [x] 主菜单静态版：LOGO、模式入口、设置入口、进度摘要。
+- [x] Canvas 背景：网格 + 装饰蛇（仅渲染，不接引擎）。
+- [x] 响应式：桌面/移动断点；无横向滚动。
 - [ ] `README`（运行说明）+ `AGENTS.md` 校验。
 
 ### 验收

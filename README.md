@@ -29,9 +29,12 @@ npm run verify    # typecheck + lint + test + build
 ```txt
 src/
 ├── main.tsx              # 入口：字体、设计令牌、全局样式、挂载 React
-├── app/                  # React 壳：App / AppShell / 后续屏幕
+├── app/                  # React 壳
+│   ├── App.tsx           # 屏幕路由（menu / campaign / game / result / settings / stats）
+│   ├── shell/            # AppShell 状态机、Canvas 装饰背景
+│   └── screens/          # 主菜单、设置与各屏幕占位页
 ├── game/core/            # 纯 TS 引擎内核（无 DOM / React）
-├── ui/styles/            # 设计令牌与全局样式
+└── styles/               # 设计令牌与全局样式
 tests/
 ├── unit/                 # Vitest 单元测试
 └── e2e/                  # Playwright 冒烟测试
