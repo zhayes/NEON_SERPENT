@@ -294,6 +294,28 @@ describe('GameEngine', () => {
     expect(run()).toEqual(run());
   });
 
+  it('ramps endless speed every five foods while food keeps refilling', () => {
+    const engine = endless('speed-ramp');
+
+    for (let count = 0; count < 5; count += 1) {
+      clearFoods(engine);
+      const head = engine.state.snake.cells[0];
+
+      if (!head) {
+        throw new Error('missing head');
+      }
+
+      engine.placeFood('apple', { x: head.x + 1, y: head.y });
+      engine.tick();
+    }
+
+    expect(engine.state.stats.foodsEaten).toBe(5);
+    expect(engine.state.speedTps).toBeCloseTo(5.15);
+
+    engine.tick();
+    expect(engine.state.foods.filter((food) => food.kind === 'apple').length).toBeGreaterThan(0);
+  });
+
   it('restarts into a fresh playing session', () => {
     const engine = endless('restart');
     clearFoods(engine);

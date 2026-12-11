@@ -1,6 +1,8 @@
 import './screens/screens.css';
+import { GameScreen } from './screens/GameScreen';
 import { MenuScreen } from './screens/MenuScreen';
 import { PlaceholderScreen } from './screens/PlaceholderScreen';
+import { ResultScreen } from './screens/ResultScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { AppShell, useScreenNavigation } from './shell/AppShell';
 
@@ -13,9 +15,9 @@ function ScreenRouter() {
     case 'campaign':
       return <PlaceholderScreen screen="campaign" />;
     case 'game':
-      return <PlaceholderScreen screen="game" />;
+      return <GameScreen />;
     case 'result':
-      return <PlaceholderScreen screen="result" />;
+      return <ResultScreen />;
     case 'settings':
       return <SettingsScreen />;
     case 'stats':

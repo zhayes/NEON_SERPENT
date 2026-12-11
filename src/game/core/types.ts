@@ -116,6 +116,7 @@ export interface GameSnapshot {
   readonly timeSec: number;
   readonly phase: GamePhase;
   readonly mode: GameMode;
+  readonly board: BoardSize;
   readonly score: number;
   readonly hearts: number;
   readonly speedTps: number;

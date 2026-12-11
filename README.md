@@ -1,6 +1,6 @@
 # 霓虹蛇行 / NEON SERPENT
 
-霓虹街机风网页贪吃蛇。本仓库当前处于 **M1 核心无尽可玩** 阶段：M0 工程骨架与设计系统已建立，纯逻辑引擎内核（固定 tick、确定性 RNG、蛇/食物/碰撞/连击/计分）已完成。
+霓虹街机风网页贪吃蛇。本仓库当前处于 **M1 核心无尽可玩** 阶段：M0 工程骨架与设计系统已完成，无尽模式已接入 Canvas 渲染、HUD、键盘操作、暂停/失焦自动暂停与内存最高分结算。
 
 完整设计文档见 [`AGENTS.md`](./AGENTS.md) 与 [`docs/README.md`](./docs/README.md)。
 
@@ -24,6 +24,12 @@ npm run test:e2e  # Playwright 冒烟测试（首次需 npx playwright install c
 npm run verify    # typecheck + lint + test + build
 ```
 
+## 操作
+
+- 方向键 / WASD：转向
+- `P` / `Esc`：暂停 / 继续（窗口失焦、页面隐藏时自动暂停）
+- `R`：重开本局
+
 ## 目录
 
 ```txt
@@ -31,9 +37,11 @@ src/
 ├── main.tsx              # 入口：字体、设计令牌、全局样式、挂载 React
 ├── app/                  # React 壳
 │   ├── App.tsx           # 屏幕路由（menu / campaign / game / result / settings / stats）
-│   ├── shell/            # AppShell 状态机、Canvas 装饰背景
-│   └── screens/          # 主菜单、设置与各屏幕占位页
+│   ├── game/             # 画布主题、HUD 数据与格式化
+│   ├── shell/            # AppShell 状态机、useEndlessGame 固定步长循环
+│   └── screens/          # 主菜单、无尽游戏、结算、设置与占位页
 ├── game/core/            # 纯 TS 引擎内核（无 DOM / React）
+├── game/render/          # 只读快照的 Canvas 渲染器与粒子池
 ├── game/systems/         # 食物、连击、计分等无副作用规则
 └── styles/               # 设计令牌与全局样式
 tests/

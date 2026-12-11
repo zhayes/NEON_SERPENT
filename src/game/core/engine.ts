@@ -270,6 +270,7 @@ export class GameEngine {
       timeSec: this.current.timeSec,
       phase: this.current.phase,
       mode: this.current.mode,
+      board: { ...this.current.board },
       score: this.current.score,
       hearts: this.current.hearts,
       speedTps: this.current.speedTps,

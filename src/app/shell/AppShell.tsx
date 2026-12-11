@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { EndlessRunStats, EndlessRunSummary } from '@/app/game/types';
 import { NeonBackdrop } from './NeonBackdrop';
 import './app-shell.css';
 
@@ -8,7 +17,10 @@ export type ScreenId = (typeof SCREEN_IDS)[number];
 
 interface ScreenNavigation {
   readonly screen: ScreenId;
+  readonly lastResult: EndlessRunSummary | null;
+  readonly bestScore: number;
   navigate(screen: ScreenId): void;
+  finishRun(stats: EndlessRunStats): void;
 }
 
 const ScreenNavigationContext = createContext<ScreenNavigation | null>(null);
@@ -29,13 +41,33 @@ interface AppShellProps {
 }
 
 /**
- * Owns the top-level screen state machine. Screens never mutate each other;
- * they request a transition through the navigation context.
+ * Owns the top-level screen state machine and the in-memory endless record.
+ * Screens never mutate each other; they request a transition through the
+ * navigation context.
  */
 export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
   const [screen, setScreen] = useState<ScreenId>(initialScreen);
+  const [lastResult, setLastResult] = useState<EndlessRunSummary | null>(null);
+  const [bestScore, setBestScore] = useState(0);
+  const bestScoreRef = useRef(0);
+
   const navigate = useCallback((next: ScreenId) => setScreen(next), []);
-  const navigation = useMemo(() => ({ screen, navigate }), [screen, navigate]);
+
+  const finishRun = useCallback((stats: EndlessRunStats) => {
+    const score = Math.max(0, Math.floor(stats.score));
+    const previousBest = bestScoreRef.current;
+    const best = Math.max(previousBest, score);
+
+    bestScoreRef.current = best;
+    setBestScore(best);
+    setLastResult({ ...stats, score, best, isNewBest: score > previousBest });
+    setScreen('result');
+  }, []);
+
+  const navigation = useMemo(
+    () => ({ screen, navigate, finishRun, lastResult, bestScore }),
+    [screen, navigate, finishRun, lastResult, bestScore],
+  );
 
   return (
     <ScreenNavigationContext.Provider value={navigation}>
@@ -44,7 +76,7 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
         <header className="app-shell__bar">
           <span className="app-shell__brand">NEON SERPENT</span>
           <span className="app-shell__build">
-            {screen === 'menu' ? 'M0 / DESIGN SYSTEM' : `SCREEN / ${screen.toUpperCase()}`}
+            {screen === 'menu' ? 'M1 / ENDLESS' : `SCREEN / ${screen.toUpperCase()}`}
           </span>
         </header>
         <main className="app-shell__content" data-testid="app-screen" data-screen={screen}>

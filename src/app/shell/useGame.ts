@@ -1,0 +1,292 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { GameEngine } from '@/game/core/engine';
+import type { Direction } from '@/game/core/types';
+import { GameRenderer } from '@/game/render/renderer';
+import { readRenderPalette } from '@/app/game/canvas-theme';
+import type { EndlessRunStats, GameHudState } from '@/app/game/types';
+
+const HUD_REFRESH_MS = 100;
+const MAX_FRAME_MS = 100;
+const MAX_DPR = 2;
+const KEY_DIRECTIONS: Readonly<Record<string, Direction | undefined>> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  w: 'up',
+  a: 'left',
+  s: 'down',
+  d: 'right',
+};
+
+function createRunSeed(): string {
+  return `endless-${Date.now().toString(36)}`;
+}
+
+function readHud(engine: GameEngine): GameHudState {
+  const state = engine.state;
+
+  return {
+    phase: state.phase,
+    score: state.score,
+    foodsEaten: state.stats.foodsEaten,
+    maxCombo: state.stats.maxCombo,
+    elapsedSec: state.stats.elapsedSec,
+    speedTps: state.speedTps,
+    combo: state.combo.combo,
+    multiplier: state.combo.multiplier,
+    comboRemainingSec: state.combo.remainingSec,
+    hearts: state.hearts,
+  };
+}
+
+const INITIAL_HUD: GameHudState = {
+  phase: 'intro',
+  score: 0,
+  foodsEaten: 0,
+  maxCombo: 0,
+  elapsedSec: 0,
+  speedTps: 0,
+  combo: 0,
+  multiplier: 1,
+  comboRemainingSec: 0,
+  hearts: 1,
+};
+
+interface UseEndlessGameOptions {
+  readonly onFinish: (stats: EndlessRunStats) => void;
+}
+
+export interface EndlessGameControls {
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>;
+  readonly hud: GameHudState;
+  readonly paused: boolean;
+  togglePause(): void;
+  restart(): void;
+}
+
+/**
+ * Owns one endless run: fixed-step ticking, keyboard/blur handling, rendering
+ * and the low-frequency HUD snapshot. React never advances the engine directly.
+ */
+export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGameControls {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
+  const [paused, setPaused] = useState(false);
+  const [sessionId, setSessionId] = useState(0);
+  const onFinishRef = useRef(onFinish);
+
+  useEffect(() => {
+    onFinishRef.current = onFinish;
+  }, [onFinish]);
+
+  const pushHud = useCallback((engine: GameEngine) => {
+    setHud(readHud(engine));
+  }, []);
+
+  const togglePause = useCallback(() => {
+    const engine = engineRef.current;
+
+    if (!engine) {
+      return;
+    }
+
+    if (engine.togglePause()) {
+      setPaused(engine.state.phase === 'paused');
+      pushHud(engine);
+    }
+  }, [pushHud]);
+
+  const restart = useCallback(() => {
+    setPaused(false);
+    setSessionId((value) => value + 1);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+
+    if (!canvas) {
+      return;
+    }
+
+    const context = canvas.getContext('2d');
+
+    if (!context) {
+      return;
+    }
+
+    const engine = new GameEngine({ mode: 'endless', seed: createRunSeed() });
+    const renderer = new GameRenderer(context, readRenderPalette());
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let disposed = false;
+    let frameId = 0;
+    let lastFrameAt = performance.now();
+    let lastHudAt = 0;
+    let accumulatorMs = 0;
+    let resultSent = false;
+
+    engineRef.current = engine;
+    engine.start();
+    setPaused(false);
+    pushHud(engine);
+
+    const syncMotion = (): void => {
+      renderer.setReducedMotion(motionQuery.matches);
+    };
+
+    const resize = (): void => {
+      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+
+      if (width === 0 || height === 0) {
+        return;
+      }
+
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
+      renderer.resize(width, height, dpr);
+    };
+
+    const finishRun = (): void => {
+      if (resultSent) {
+        return;
+      }
+
+      resultSent = true;
+      const snapshot = engine.snapshot();
+      onFinishRef.current({
+        score: snapshot.score,
+        foodsEaten: snapshot.stats.foodsEaten,
+        maxCombo: snapshot.stats.maxCombo,
+        elapsedSec: snapshot.stats.elapsedSec,
+        speedTps: snapshot.speedTps,
+      });
+    };
+
+    const frame = (now: number): void => {
+      const deltaMs = Math.min(Math.max(0, now - lastFrameAt), MAX_FRAME_MS);
+      lastFrameAt = now;
+
+      if (engine.state.phase === 'playing') {
+        accumulatorMs += deltaMs;
+        let failed = false;
+
+        while (accumulatorMs >= engine.tickMs && engine.state.phase === 'playing') {
+          const stepMs = engine.tickMs;
+          engine.tick();
+          accumulatorMs -= stepMs;
+
+          for (const event of engine.drainEvents()) {
+            renderer.handleEvent(event);
+
+            if (event.type === 'level:failed') {
+              failed = true;
+            }
+          }
+        }
+
+        if (failed) {
+          finishRun();
+        }
+      } else {
+        accumulatorMs = 0;
+      }
+
+      const playing = engine.state.phase === 'playing';
+      const alpha = playing ? Math.min(accumulatorMs / engine.tickMs, 1) : 1;
+      const snapshot = engine.snapshot();
+
+      renderer.render(snapshot, alpha, playing ? deltaMs / 1000 : 0);
+
+      if (now - lastHudAt >= HUD_REFRESH_MS) {
+        lastHudAt = now;
+        setHud(readHud(engine));
+      }
+
+      if (!disposed) {
+        frameId = window.requestAnimationFrame(frame);
+      }
+    };
+
+    const autoPause = (): void => {
+      if (engine.pause()) {
+        setPaused(true);
+        pushHud(engine);
+      }
+    };
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+
+      const key = event.key;
+      const normalized = key.toLowerCase();
+
+      if (normalized === 'p' || key === 'Escape') {
+        event.preventDefault();
+
+        if (!event.repeat) {
+          togglePause();
+        }
+
+        return;
+      }
+
+      if (normalized === 'r') {
+        event.preventDefault();
+
+        if (!event.repeat) {
+          restart();
+        }
+
+        return;
+      }
+
+      const direction = KEY_DIRECTIONS[key] ?? KEY_DIRECTIONS[normalized];
+
+      if (direction) {
+        event.preventDefault();
+        engine.pushInput(direction);
+      }
+    };
+
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'hidden') {
+        autoPause();
+      }
+    };
+
+    const onBlur = (): void => {
+      autoPause();
+    };
+
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(canvas);
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    motionQuery.addEventListener('change', syncMotion);
+
+    syncMotion();
+    resize();
+    frameId = window.requestAnimationFrame(frame);
+
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      motionQuery.removeEventListener('change', syncMotion);
+      resizeObserver.disconnect();
+      engineRef.current = null;
+    };
+  }, [sessionId, pushHud, restart, togglePause]);
+
+  return { canvasRef, hud, paused, togglePause, restart };
+}
+
