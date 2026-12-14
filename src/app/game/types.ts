@@ -1,4 +1,4 @@
-import type { GamePhase } from '@/game/core/types';
+import type { FailReason, GamePhase } from '@/game/core/types';
 
 export interface EndlessRunStats {
   readonly score: number;
@@ -6,6 +6,22 @@ export interface EndlessRunStats {
   readonly maxCombo: number;
   readonly elapsedSec: number;
   readonly speedTps: number;
+}
+
+/**
+ * Snapshot handed to the result screen. `phase` tells whether the run ended by
+ * completion or failure; `stars`/`failReason` come from the terminal event so
+ * the screen never re-derives rules from partial state.
+ */
+export interface FinishedRunStats extends EndlessRunStats {
+  readonly phase: Extract<GamePhase, 'complete' | 'failed'>;
+  readonly stars: number;
+  readonly failReason: FailReason | null;
+  readonly hearts: number;
+  readonly damageTaken: number;
+  readonly baseScore: number;
+  readonly comboScore: number;
+  readonly damagePenalty: number;
 }
 
 export interface EndlessRunSummary extends EndlessRunStats {

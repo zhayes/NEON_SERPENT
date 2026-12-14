@@ -8,7 +8,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { EndlessRunStats, EndlessRunSummary } from '@/app/game/types';
+import type { EndlessRunSummary, FinishedRunStats } from '@/app/game/types';
+import {
+  EMPTY_CAMPAIGN_PROGRESS,
+  levelProgress,
+  type CampaignProgress,
+} from '../campaign/campaign-catalog';
+import { buildCampaignRunResult, type CampaignRunResult } from '../campaign/result-summary';
+import { requireLevel } from '@/game/levels/registry';
+import type { StarCount } from '@/game/systems/star-rating';
 import { NeonBackdrop } from './NeonBackdrop';
 import './app-shell.css';
 
@@ -19,7 +27,10 @@ export type ScreenId = (typeof SCREEN_IDS)[number];
 interface ScreenNavigation {
   readonly screen: ScreenId;
   readonly lastResult: EndlessRunSummary | null;
+  readonly lastCampaignResult: CampaignRunResult | null;
   readonly bestScore: number;
+  /** Shared campaign source for the map, result screen and future save v1. */
+  readonly campaignProgress: CampaignProgress;
   /** Set only when the campaign explicitly launches a level; endless runs use null. */
   readonly selectedLevelId: string | null;
   readonly reducedMotion: boolean;
@@ -27,7 +38,7 @@ interface ScreenNavigation {
   readonly reducedMotionOverride: boolean;
   navigate(screen: ScreenId): void;
   startLevel(levelId: string): void;
-  finishRun(stats: EndlessRunStats): void;
+  finishRun(stats: FinishedRunStats): void;
   setReducedMotionOverride(reduced: boolean): void;
 }
 
@@ -64,7 +75,10 @@ interface AppShellProps {
 export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
   const [screen, setScreen] = useState<ScreenId>(initialScreen);
   const [lastResult, setLastResult] = useState<EndlessRunSummary | null>(null);
+  const [lastCampaignResult, setLastCampaignResult] = useState<CampaignRunResult | null>(null);
   const [bestScore, setBestScore] = useState(0);
+  const [campaignProgress, setCampaignProgress] =
+    useState<CampaignProgress>(EMPTY_CAMPAIGN_PROGRESS);
   const [selectedLevelId, setSelectedLevelId] = useState<string | null>(null);
   const [systemReducedMotion, setSystemReducedMotion] = useState(readSystemReducedMotion);
   const [reducedMotionOverride, setReducedMotionOverrideState] = useState(false);
@@ -81,10 +95,18 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
   const navigate = useCallback((next: ScreenId) => {
     // A plain navigation never carries a level; only startLevel does.
     setSelectedLevelId(null);
+
+    if (next !== 'result') {
+      setLastResult(null);
+      setLastCampaignResult(null);
+    }
+
     setScreen(next);
   }, []);
 
   const startLevel = useCallback((levelId: string) => {
+    setLastResult(null);
+    setLastCampaignResult(null);
     setSelectedLevelId(levelId);
     setScreen('game');
   }, []);
@@ -93,16 +115,41 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
     setReducedMotionOverrideState(reduced);
   }, []);
 
-  const finishRun = useCallback((stats: EndlessRunStats) => {
-    const score = Math.max(0, Math.floor(stats.score));
-    const previousBest = bestScoreRef.current;
-    const best = Math.max(previousBest, score);
+  const finishRun = useCallback(
+    (stats: FinishedRunStats) => {
+      if (selectedLevelId) {
+        const level = requireLevel(selectedLevelId);
+        const previous = levelProgress(campaignProgress, level.id);
+        const result = buildCampaignRunResult(level, stats, previous.bestScore);
 
-    bestScoreRef.current = best;
-    setBestScore(best);
-    setLastResult({ ...stats, score, best, isNewBest: score > previousBest });
-    setScreen('result');
-  }, []);
+        if (result.outcome === 'complete') {
+          setCampaignProgress({
+            ...campaignProgress,
+            [level.id]: {
+              stars: Math.max(previous.stars, result.stars) as StarCount,
+              bestScore: Math.max(previous.bestScore, result.breakdown.total),
+            },
+          });
+        }
+
+        setLastResult(null);
+        setLastCampaignResult(result);
+        setScreen('result');
+        return;
+      }
+
+      const score = Math.max(0, Math.floor(stats.score));
+      const previousBest = bestScoreRef.current;
+      const best = Math.max(previousBest, score);
+
+      bestScoreRef.current = best;
+      setBestScore(best);
+      setLastResult({ ...stats, score, best, isNewBest: score > previousBest });
+      setLastCampaignResult(null);
+      setScreen('result');
+    },
+    [campaignProgress, selectedLevelId],
+  );
 
   const reducedMotion = systemReducedMotion || reducedMotionOverride;
   const navigation = useMemo(
@@ -112,7 +159,9 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
       startLevel,
       finishRun,
       lastResult,
+      lastCampaignResult,
       bestScore,
+      campaignProgress,
       selectedLevelId,
       reducedMotion,
       systemReducedMotion,
@@ -125,7 +174,9 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
       startLevel,
       finishRun,
       lastResult,
+      lastCampaignResult,
       bestScore,
+      campaignProgress,
       selectedLevelId,
       reducedMotion,
       systemReducedMotion,

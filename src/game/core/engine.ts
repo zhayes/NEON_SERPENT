@@ -55,6 +55,7 @@ import {
   type ObjectiveContext,
 } from '../systems/objective-system';
 import { applyDamagePenalty, foodScore } from '../systems/scoring';
+import { calculateStars } from '../systems/star-rating';
 import type { LevelDef, Objective } from '../levels/schema';
 
 export interface GameEngineOptions {
@@ -359,6 +360,10 @@ export class GameEngine {
     setPhase: (phase: GamePhase): void => {
       this.current.phase = phase;
     },
+    /** DEV/E2E helper: force the primary objective and emit level:complete. */
+    completeLevel: (): void => {
+      this.completeLevelForDebug();
+    },
     snapshot: (): GameSnapshot => this.snapshot(),
   };
 
@@ -389,6 +394,9 @@ export class GameEngine {
         elapsedSec: 0,
         deaths: 0,
         damageTaken: 0,
+        baseScore: 0,
+        comboScore: 0,
+        damagePenalty: 0,
       },
       objective: createObjectiveState(this.objectiveConfig?.objectives ?? []),
       respawn: null,
@@ -483,7 +491,11 @@ export class GameEngine {
       awarded = foodScore(food.kind, this.current.combo.multiplier);
     }
 
+    const baseAwarded = foodScore(food.kind, 1);
+
     this.current.score += awarded;
+    this.current.stats.baseScore += baseAwarded;
+    this.current.stats.comboScore += awarded - baseAwarded;
     this.current.stats.maxCombo = Math.max(this.current.stats.maxCombo, this.current.combo.combo);
 
     if (food.kind === 'apple') {
@@ -576,6 +588,46 @@ export class GameEngine {
       MIN_SPEED_TPS,
       this.speedCap,
     );
+  }
+
+  /**
+   * Test-only completion path used by the DEV bridge. It latches the objective
+   * and emits the same typed event gameplay does, so E2E tests exercise the
+   * real result screen without reaching into React state.
+   */
+  private completeLevelForDebug(): void {
+    const config = this.objectiveConfig;
+    const primary = config?.objectives[0];
+    const rating = calculateStars({
+      completed: true,
+      timeSec: this.current.timeSec,
+      parTimeSec: config?.parTimeSec,
+      damageTaken: this.current.stats.damageTaken,
+      objectiveType: primary?.type,
+      foodsEaten: this.current.stats.foodsEaten,
+      secondaryTarget: config?.secondaryTarget,
+    });
+
+    this.current.objective = {
+      progress: this.current.objective.progress.map((progress) => ({
+        ...progress,
+        current: Math.max(progress.current, progress.target),
+        completed: true,
+      })),
+      elapsedSec: this.current.timeSec,
+      completed: true,
+      failed: false,
+      failureReason: null,
+    };
+    this.current.phase = 'complete';
+    this.current.snake.alive = false;
+    this.current.respawn = null;
+    this.current.events.push({
+      type: 'level:complete',
+      score: this.current.score,
+      timeSec: this.current.timeSec,
+      stars: rating.stars,
+    });
   }
 
   /**
@@ -715,7 +767,9 @@ export class GameEngine {
 
     this.current.snake.alive = false;
     this.current.combo = resetCombo(this.current.combo);
-    this.current.score = applyDamagePenalty(this.current.score);
+    const penalisedScore = applyDamagePenalty(this.current.score);
+    this.current.stats.damagePenalty += this.current.score - penalisedScore;
+    this.current.score = penalisedScore;
     this.current.hearts = Math.max(0, this.current.hearts - 1);
     this.current.stats.deaths += 1;
     this.current.stats.damageTaken += 1;

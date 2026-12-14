@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CHAPTERS,
-  EMPTY_CAMPAIGN_PROGRESS,
   LEVELS_PER_CHAPTER,
   chapterMeta,
   isChapterUnlocked,
@@ -13,7 +12,7 @@ import { formatScore } from '../game/format';
 import { useScreenNavigation } from '../shell/AppShell';
 
 interface CampaignScreenProps {
-  /** Save v1 supplies real progress; the empty snapshot keeps the screen usable now. */
+  /** Optional override for isolated rendering; the app uses the shared context. */
   readonly progress?: CampaignProgress;
 }
 
@@ -72,30 +71,31 @@ function nodeAriaLabel(node: CampaignLevelNode): string {
   )}`;
 }
 
-export function CampaignScreen({ progress = EMPTY_CAMPAIGN_PROGRESS }: CampaignScreenProps) {
-  const { navigate, startLevel } = useScreenNavigation();
+export function CampaignScreen({ progress }: CampaignScreenProps = {}) {
+  const { navigate, startLevel, campaignProgress } = useScreenNavigation();
   const [selectedChapter, setSelectedChapter] = useState(1);
+  const activeProgress = progress ?? campaignProgress;
 
   const activeMeta = chapterMeta(selectedChapter);
-  const activeUnlocked = isChapterUnlocked(selectedChapter, progress);
+  const activeUnlocked = isChapterUnlocked(selectedChapter, activeProgress);
   const nodes = useMemo(
-    () => listCampaignNodes(selectedChapter, progress),
-    [selectedChapter, progress],
+    () => listCampaignNodes(selectedChapter, activeProgress),
+    [selectedChapter, activeProgress],
   );
   const totalStars = useMemo(
     () =>
       Math.min(
         MAX_CAMPAIGN_STARS,
-        Object.values(progress).reduce(
+        Object.values(activeProgress).reduce(
           (sum, snapshot) => sum + Math.max(0, Math.min(3, snapshot.stars)),
           0,
         ),
       ),
-    [progress],
+    [activeProgress],
   );
   const unlockedChapters = useMemo(
-    () => CHAPTERS.filter((chapter) => isChapterUnlocked(chapter.number, progress)).length,
-    [progress],
+    () => CHAPTERS.filter((chapter) => isChapterUnlocked(chapter.number, activeProgress)).length,
+    [activeProgress],
   );
 
   useEffect(() => {
@@ -145,7 +145,7 @@ export function CampaignScreen({ progress = EMPTY_CAMPAIGN_PROGRESS }: CampaignS
 
       <div className="campaign__chapters" role="group" aria-label="章节选择">
         {CHAPTERS.map((chapter) => {
-          const unlocked = isChapterUnlocked(chapter.number, progress);
+          const unlocked = isChapterUnlocked(chapter.number, activeProgress);
           const selected = chapter.number === selectedChapter;
           const label = `第 ${chapter.number} 章 ${chapter.name} ${chapter.nameEn}，${
             unlocked ? '已解锁' : '未解锁'

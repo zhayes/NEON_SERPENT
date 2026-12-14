@@ -1,10 +1,7 @@
+import { CHAPTERS, LEVELS_PER_CHAPTER } from '../campaign/campaign-catalog';
 import { useScreenNavigation, type ScreenId } from '../shell/AppShell';
 
-const PROGRESS_SUMMARY = [
-  { label: '星数', value: '★ 0 / 90' },
-  { label: '最高连击', value: '×0' },
-  { label: '今日最佳', value: '0' },
-] as const;
+const MAX_CAMPAIGN_STARS = CHAPTERS.length * LEVELS_PER_CHAPTER * 3;
 
 interface MenuEntry {
   readonly label: string;
@@ -20,7 +17,16 @@ const MODE_ENTRIES: readonly MenuEntry[] = [
 ];
 
 export function MenuScreen() {
-  const { navigate } = useScreenNavigation();
+  const { navigate, campaignProgress } = useScreenNavigation();
+  const totalStars = Object.values(campaignProgress).reduce(
+    (sum, snapshot) => sum + Math.max(0, Math.min(3, snapshot.stars)),
+    0,
+  );
+  const progressSummary = [
+    { label: '星数', value: `★ ${totalStars} / ${MAX_CAMPAIGN_STARS}` },
+    { label: '最高连击', value: '×0' },
+    { label: '今日最佳', value: '0' },
+  ] as const;
 
   return (
     <section
@@ -85,7 +91,7 @@ export function MenuScreen() {
       </div>
 
       <dl className="menu__progress" aria-label="进度摘要">
-        {PROGRESS_SUMMARY.map((item) => (
+        {progressSummary.map((item) => (
           <div className="menu__progress-item" key={item.label}>
             <dt>{item.label}</dt>
             <dd>{item.value}</dd>

@@ -177,3 +177,24 @@ export function listCampaignNodes(
     };
   });
 }
+
+/**
+ * Next registered campaign level in chapter/index order. Returns null at the
+ * end of the currently shipped content (1-6 in M2), which the result screen
+ * renders as a disabled NEXT action.
+ */
+export function nextCampaignLevel(
+  level: Pick<LevelDef, 'id'>,
+  levels: readonly LevelDef[] = levelRegistry.listLevels(),
+): LevelDef | null {
+  const ordered = [...levels].sort(
+    (a, b) => a.chapter - b.chapter || a.index - b.index || a.id.localeCompare(b.id),
+  );
+  const index = ordered.findIndex((candidate) => candidate.id === level.id);
+
+  if (index < 0) {
+    return null;
+  }
+
+  return ordered[index + 1] ?? null;
+}

@@ -5,6 +5,7 @@ import {
   isLevelUnlocked,
   levelProgress,
   listCampaignNodes,
+  nextCampaignLevel,
   type CampaignProgress,
 } from '@/app/campaign/campaign-catalog';
 import { levelDefSchema, type LevelDef } from '@/game/levels/schema';
@@ -103,5 +104,32 @@ describe('campaign catalog node list', () => {
     expect(nodes).toHaveLength(6);
     expect(nodes.every((node) => !node.unlocked && !node.hasDefinition)).toBe(true);
     expect(nodes.map((node) => node.id)).toEqual(['2-1', '2-2', '2-3', '2-4', '2-5', '2-6']);
+  });
+});
+
+describe('next campaign level', () => {
+  it('walks chapter/index order and stops at the end of shipped content', () => {
+    const levels = chapterOneLevels();
+
+    expect(nextCampaignLevel(levels[0]!, levels)?.id).toBe('1-2');
+    expect(nextCampaignLevel(levels[4]!, levels)?.id).toBe('1-6');
+    expect(nextCampaignLevel(levels[5]!, levels)).toBeNull();
+  });
+
+  it('returns null for an unknown level instead of guessing a successor', () => {
+    const levels = chapterOneLevels();
+
+    expect(nextCampaignLevel({ id: '9-9' }, levels)).toBeNull();
+  });
+
+  it('is the same data source used to unlock the next node', () => {
+    const levels = chapterOneLevels();
+    const next = nextCampaignLevel(levels[0]!, levels);
+    const progress: CampaignProgress = {
+      '1-1': { stars: 1, bestScore: 500 },
+    };
+
+    expect(next).not.toBeNull();
+    expect(isLevelUnlocked(next!, progress, levels)).toBe(true);
   });
 });

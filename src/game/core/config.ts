@@ -29,6 +29,9 @@ export const INVULN_AFTER_SHIELD_SEC = 1.0;
 export const DAMAGE_SCORE_PENALTY = 25;
 export const SURVIVAL_POINTS_PER_SEC = 2;
 export const SETTLEMENT_HEART_BONUS = 250;
+/** docs/03 §4.2: +5 per second under par, +500 for a flawless clear. */
+export const PAR_TIME_BONUS_PER_SEC = 5;
+export const FLAWLESS_BONUS = 500;
 export const RESPAWN_DELAY_SEC = 0.35;
 export const RESPAWN_LENGTH = 4;
 

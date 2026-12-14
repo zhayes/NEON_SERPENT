@@ -50,6 +50,12 @@ export interface SessionStats {
   deaths: number;
   /** Heart losses this session; star rating's "flawless" input. */
   damageTaken: number;
+  /** Gross food value before the combo multiplier; settlement row 1. */
+  baseScore: number;
+  /** Extra points earned by combo multipliers; settlement row 2. */
+  comboScore: number;
+  /** Points actually removed by damage, so base + combo - penalty = score. */
+  damagePenalty: number;
 }
 
 export type DamageCause = 'wall' | 'self' | 'obstacle' | 'enemy' | 'boss';

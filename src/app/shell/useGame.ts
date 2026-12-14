@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { GameEngine } from '@/game/core/engine';
 import { RollingStats } from '@/game/core/debug-stats';
-import type { Direction } from '@/game/core/types';
+import type { Direction, FailReason } from '@/game/core/types';
 import { GameRenderer } from '@/game/render/renderer';
 import { readRenderPalette } from '@/app/game/canvas-theme';
-import { isDebugOverlayEnabled } from '@/app/game/debug';
+import { installDebugBridge, isDebugOverlayEnabled } from '@/app/game/debug';
 import {
   LEVEL_INTRO_DONE,
   advanceLevelIntro,
@@ -14,7 +14,7 @@ import {
   type LevelIntroState,
 } from '@/app/campaign/level-intro';
 import type { LevelDef } from '@/game/levels/schema';
-import type { DebugStatsSnapshot, EndlessRunStats, GameHudState } from '@/app/game/types';
+import type { DebugStatsSnapshot, FinishedRunStats, GameHudState } from '@/app/game/types';
 
 const HUD_REFRESH_MS = 100;
 const MAX_FRAME_MS = 100;
@@ -104,7 +104,7 @@ function initialState(level: LevelDef | null): LevelIntroState {
 }
 
 interface UseGameOptions {
-  readonly onFinish: (stats: EndlessRunStats) => void;
+  readonly onFinish: (stats: FinishedRunStats) => void;
   /** Campaign level; null runs endless and starts immediately. */
   readonly level?: LevelDef | null;
   readonly onCancelIntro?: () => void;
@@ -266,7 +266,11 @@ export function useGame({
       renderer.resize(width, height, dpr);
     };
 
-    const finishRun = (): void => {
+    const finishRun = (
+      outcome: Extract<FinishedRunStats['phase'], 'complete' | 'failed'>,
+      stars: number,
+      failReason: FailReason | null,
+    ): void => {
       if (resultSent) {
         return;
       }
@@ -279,8 +283,24 @@ export function useGame({
         maxCombo: snapshot.stats.maxCombo,
         elapsedSec: snapshot.stats.elapsedSec,
         speedTps: snapshot.speedTps,
+        phase: outcome,
+        stars,
+        failReason,
+        hearts: snapshot.hearts,
+        damageTaken: snapshot.stats.damageTaken,
+        baseScore: snapshot.stats.baseScore,
+        comboScore: snapshot.stats.comboScore,
+        damagePenalty: snapshot.stats.damagePenalty,
       });
     };
+
+    const uninstallDebugBridge = installDebugBridge({
+      debug: {
+        snapshot: () => engine.snapshot(),
+        completeLevel: () => engine.debug.completeLevel(),
+        damage: (cause) => engine.debug.damage(cause),
+      },
+    });
 
     const frame = (now: number): void => {
       const deltaMs = Math.min(Math.max(0, now - lastFrameAt), MAX_FRAME_MS);
@@ -309,7 +329,11 @@ export function useGame({
 
       if (engine.state.phase === 'playing') {
         accumulatorMs += deltaMs;
-        let failed = false;
+        let terminal: {
+          readonly outcome: 'complete' | 'failed';
+          readonly stars: number;
+          readonly failReason: FailReason | null;
+        } | null = null;
 
         while (accumulatorMs >= engine.tickMs && engine.state.phase === 'playing') {
           const stepMs = engine.tickMs;
@@ -327,17 +351,39 @@ export function useGame({
           for (const event of engine.drainEvents()) {
             renderer.handleEvent(event);
 
-            if (event.type === 'level:failed') {
-              failed = true;
+            if (event.type === 'level:complete') {
+              terminal = { outcome: 'complete', stars: event.stars, failReason: null };
+            } else if (event.type === 'level:failed') {
+              terminal = { outcome: 'failed', stars: 0, failReason: event.reason };
             }
           }
         }
 
-        if (failed) {
-          finishRun();
+        if (terminal) {
+          finishRun(terminal.outcome, terminal.stars, terminal.failReason);
         }
       } else {
         accumulatorMs = 0;
+      }
+
+      // Debug hooks/E2E can move the engine to a terminal phase between frames.
+      // Drain that event and settle the run instead of waiting for a tick.
+      if (!resultSent && (engine.state.phase === 'complete' || engine.state.phase === 'failed')) {
+        let stars = 0;
+        let failReason =
+          engine.state.phase === 'failed' ? engine.state.objective.failureReason : null;
+
+        for (const event of engine.drainEvents()) {
+          renderer.handleEvent(event);
+
+          if (event.type === 'level:complete') {
+            stars = event.stars;
+          } else if (event.type === 'level:failed') {
+            failReason = event.reason;
+          }
+        }
+
+        finishRun(engine.state.phase, stars, failReason);
       }
 
       const playing = engine.state.phase === 'playing';
@@ -446,6 +492,7 @@ export function useGame({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       motionQuery.removeEventListener('change', syncMotion);
       resizeObserver.disconnect();
+      uninstallDebugBridge();
       engineRef.current = null;
       rendererRef.current = null;
     };
