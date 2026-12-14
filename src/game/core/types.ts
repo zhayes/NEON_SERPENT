@@ -1,4 +1,5 @@
 import type { RngSnapshot } from './rng';
+import type { ObjectiveType } from '../levels/schema';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -43,14 +44,39 @@ export interface ComboState {
 
 export interface SessionStats {
   foodsEaten: number;
+  goldenFoodsEaten: number;
   maxCombo: number;
   elapsedSec: number;
   deaths: number;
+  /** Heart losses this session; star rating's "flawless" input. */
+  damageTaken: number;
 }
 
 export type DamageCause = 'wall' | 'self' | 'obstacle' | 'enemy' | 'boss';
 
 export type FailReason = 'hearts' | 'timeout' | 'race' | 'boss' | 'board-full';
+
+/**
+ * Runtime progress for one declarative objective. `current` is the raw counter
+ * (HUD code clamps it for display); `completed` latches once the target is met
+ * so a later score penalty cannot un-complete the level.
+ */
+export interface ObjectiveProgress {
+  readonly type: ObjectiveType;
+  readonly target: number;
+  readonly current: number;
+  readonly completed: boolean;
+}
+
+export interface ObjectiveState {
+  readonly progress: readonly ObjectiveProgress[];
+  /** Seconds observed by the objective system; authoritative for survive/timeout. */
+  readonly elapsedSec: number;
+  /** Primary objective (index 0) met. Level completion is latched. */
+  readonly completed: boolean;
+  readonly failed: boolean;
+  readonly failureReason: FailReason | null;
+}
 
 export interface RespawnState {
   remainingSec: number;
@@ -69,6 +95,7 @@ export interface GameState {
   hearts: number;
   speedTps: number;
   stats: SessionStats;
+  objective: ObjectiveState;
   respawn: RespawnState | null;
   rng: RngSnapshot;
   events: GameEvent[];
@@ -105,6 +132,7 @@ export type GameEvent =
       readonly type: 'level:complete';
       readonly score: number;
       readonly timeSec: number;
+      readonly stars: number;
     }
   | {
       readonly type: 'level:failed';
@@ -130,5 +158,6 @@ export interface GameSnapshot {
   readonly foods: readonly Food[];
   readonly combo: Readonly<ComboState>;
   readonly stats: Readonly<SessionStats>;
+  readonly objective: Readonly<ObjectiveState>;
   readonly rng: RngSnapshot;
 }

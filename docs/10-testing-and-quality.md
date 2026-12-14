@@ -37,6 +37,7 @@ flowchart TB
 | `food` | 生成不在蛇身/墙/障碍上、最小距离、无空格回退 |
 | `powerups` | 拾取、刷新、结束、同类不叠加、与相位/护盾交互 |
 | `objective` | collect/golden/length/survive/score/race/boss 的完成与失败 |
+| `star-rating` | par 边界（等于/超过）、受伤次数、超时、生存 secondary 条件 |
 | `levels` | schema 校验、ASCII 解析、非法地图报错、可达性 |
 | `save` | 默认值、Zod 校验、迁移、损坏回退、越界修正 |
 | `daily` | 种子稳定、规则互斥、3 次机会、跨日重置、连续天数 |

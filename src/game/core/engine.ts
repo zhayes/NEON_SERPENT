@@ -49,7 +49,13 @@ import {
   isFoodExpired,
   minDistanceFor,
 } from '../systems/food-system';
+import {
+  createObjectiveState,
+  updateObjectives,
+  type ObjectiveContext,
+} from '../systems/objective-system';
 import { applyDamagePenalty, foodScore } from '../systems/scoring';
+import type { LevelDef, Objective } from '../levels/schema';
 
 export interface GameEngineOptions {
   readonly mode?: GameMode;
@@ -59,7 +65,16 @@ export interface GameEngineOptions {
   readonly hearts?: number;
   readonly baseSpeedTps?: number;
   readonly goldenEveryFoods?: number;
+  /** Campaign level data; objectives, timers and basic tuning are derived from it. */
+  readonly level?: LevelDef;
+  /** Explicit objective override for tests and non-level modes. */
+  readonly objectives?: readonly Objective[];
+  readonly timeLimitSec?: number;
+  readonly parTimeSec?: number;
+  readonly secondaryTarget?: number;
 }
+
+type ObjectiveConfig = Omit<ObjectiveContext, 'metrics'>;
 
 const DEFAULT_SEED = 'neon-serpent';
 
@@ -78,6 +93,10 @@ export class GameEngine {
   private readonly goldenEveryFoods: number;
   private readonly appleTarget: number;
   private readonly configuredHearts?: number;
+  private readonly speedRampPerFood: number;
+  private readonly speedCap: number;
+  private readonly goldenAtStart: boolean;
+  private readonly objectiveConfig: ObjectiveConfig | null;
   private seed: string;
   private rng: Rng;
   private input = new InputBuffer(INPUT_BUFFER_SIZE);
@@ -94,18 +113,33 @@ export class GameEngine {
       cols: Math.max(START_LENGTH, Math.floor(options.cols ?? BOARD_COLS)),
       rows: Math.max(1, Math.floor(options.rows ?? BOARD_ROWS)),
     };
+    const level = options.level;
     this.baseSpeedTps = clamp(
-      options.baseSpeedTps ?? DEFAULT_SPEED_TPS,
+      options.baseSpeedTps ?? level?.speed.base ?? DEFAULT_SPEED_TPS,
       MIN_SPEED_TPS,
       MAX_SPEED_TPS,
     );
     this.goldenEveryFoods =
       options.goldenEveryFoods ??
+      level?.food.goldenEvery ??
       (this.mode === 'endless' ? ENDLESS_GOLDEN_EVERY_FOODS : GOLDEN_EVERY_FOODS);
-    this.appleTarget = this.mode === 'endless' ? ENDLESS_APPLE_COUNT : 1;
-    this.configuredHearts = options.hearts;
+    this.appleTarget =
+      level?.food.normalOnBoard ?? (this.mode === 'endless' ? ENDLESS_APPLE_COUNT : 1);
+    this.configuredHearts = options.hearts ?? level?.hearts;
+    this.speedRampPerFood = level?.speed.rampPerFood ?? 0;
+    this.speedCap = level?.speed.cap ?? MAX_SPEED_TPS;
+    this.goldenAtStart = level?.food.goldenAtStart ?? false;
+
+    const objectives = options.objectives ?? level?.objectives ?? [];
+    const timeLimitSec = options.timeLimitSec ?? level?.timeLimitSec;
+    const parTimeSec = options.parTimeSec ?? level?.parTimeSec;
+    const secondaryTarget = options.secondaryTarget ?? level?.food.secondaryTarget;
+
+    this.objectiveConfig =
+      objectives.length > 0 ? { objectives, timeLimitSec, parTimeSec, secondaryTarget } : null;
+
     this.rng = createRng(this.seed);
-    this.current = this.createInitialState(options.hearts);
+    this.current = this.createInitialState(this.configuredHearts);
   }
 
   get state(): GameState {
@@ -127,6 +161,11 @@ export class GameEngine {
 
     this.current.phase = 'playing';
     this.spawnInitialFoods();
+
+    if (this.goldenAtStart) {
+      this.trySpawnFood('golden');
+    }
+
     this.syncRng();
     return true;
   }
@@ -166,6 +205,11 @@ export class GameEngine {
     this.current = this.createInitialState(this.configuredHearts);
     this.current.phase = 'playing';
     this.spawnInitialFoods();
+
+    if (this.goldenAtStart) {
+      this.trySpawnFood('golden');
+    }
+
     this.syncRng();
   }
 
@@ -191,6 +235,7 @@ export class GameEngine {
 
     if (this.current.respawn) {
       this.updateRespawn(deltaSec);
+      this.evaluateObjectives(deltaSec);
       this.finishTick();
       return true;
     }
@@ -231,6 +276,7 @@ export class GameEngine {
     this.expireFoods();
     this.spawnPendingFoods(foodAtHead?.kind === 'apple');
     this.updateSpeed();
+    this.evaluateObjectives(deltaSec);
     this.finishTick();
     return true;
   }
@@ -284,6 +330,10 @@ export class GameEngine {
       foods: this.current.foods.map((food) => ({ ...food, cell: { ...food.cell } })),
       combo: { ...this.current.combo },
       stats: { ...this.current.stats },
+      objective: {
+        ...this.current.objective,
+        progress: this.current.objective.progress.map((progress) => ({ ...progress })),
+      },
       rng: this.rng.snapshot(),
     };
   }
@@ -334,10 +384,13 @@ export class GameEngine {
       speedTps: this.baseSpeedTps,
       stats: {
         foodsEaten: 0,
+        goldenFoodsEaten: 0,
         maxCombo: 0,
         elapsedSec: 0,
         deaths: 0,
+        damageTaken: 0,
       },
+      objective: createObjectiveState(this.objectiveConfig?.objectives ?? []),
       respawn: null,
       rng: this.rng.snapshot(),
       events: [],
@@ -412,6 +465,11 @@ export class GameEngine {
       const previousMultiplier = this.current.combo.multiplier;
       this.current.combo = registerFood(this.current.combo);
       this.current.stats.foodsEaten += 1;
+
+      if (food.kind === 'golden') {
+        this.current.stats.goldenFoodsEaten += 1;
+      }
+
       awarded = foodScore(food.kind, this.current.combo.multiplier);
 
       if (this.current.combo.multiplier !== previousMultiplier) {
@@ -499,16 +557,72 @@ export class GameEngine {
   }
 
   private updateSpeed(): void {
-    if (this.mode !== 'endless') {
+    if (this.mode === 'endless') {
+      const steps = Math.floor(this.current.stats.foodsEaten / ENDLESS_FOODS_PER_STEP);
+      this.current.speedTps = clamp(
+        this.baseSpeedTps + steps * ENDLESS_SPEED_STEP,
+        MIN_SPEED_TPS,
+        ENDLESS_SPEED_CAP,
+      );
       return;
     }
 
-    const steps = Math.floor(this.current.stats.foodsEaten / ENDLESS_FOODS_PER_STEP);
+    if (this.speedRampPerFood <= 0) {
+      return;
+    }
+
     this.current.speedTps = clamp(
-      this.baseSpeedTps + steps * ENDLESS_SPEED_STEP,
+      this.baseSpeedTps + this.speedRampPerFood * this.current.stats.foodsEaten,
       MIN_SPEED_TPS,
-      ENDLESS_SPEED_CAP,
+      this.speedCap,
     );
+  }
+
+  /**
+   * Runs objective evaluation after movement/scoring. Completing or failing
+   * stops the run immediately; the objective system latches so this cannot
+   * emit the same event twice.
+   */
+  private evaluateObjectives(deltaSec: number): void {
+    const config = this.objectiveConfig;
+
+    if (!config || this.current.phase !== 'playing') {
+      return;
+    }
+
+    const state = this.current;
+    const update = updateObjectives(
+      state.objective,
+      {
+        ...config,
+        metrics: {
+          foodsEaten: state.stats.foodsEaten,
+          goldenFoodsEaten: state.stats.goldenFoodsEaten,
+          snakeLength: state.snake.cells.length,
+          score: state.score,
+          elapsedSec: state.timeSec,
+          hearts: state.hearts,
+          damageTaken: state.stats.damageTaken,
+        },
+      },
+      deltaSec,
+    );
+
+    this.current.objective = update.state;
+
+    if (update.events.length > 0) {
+      this.current.events.push(...update.events);
+    }
+
+    if (update.state.completed) {
+      this.current.phase = 'complete';
+      this.current.snake.alive = false;
+      this.current.respawn = null;
+    } else if (update.state.failed) {
+      this.current.phase = 'failed';
+      this.current.snake.alive = false;
+      this.current.respawn = null;
+    }
   }
 
   private updateRespawn(deltaSec: number): void {
@@ -604,6 +718,7 @@ export class GameEngine {
     this.current.score = applyDamagePenalty(this.current.score);
     this.current.hearts = Math.max(0, this.current.hearts - 1);
     this.current.stats.deaths += 1;
+    this.current.stats.damageTaken += 1;
 
     this.current.events.push({
       type: 'snake:damaged',
@@ -613,7 +728,15 @@ export class GameEngine {
 
     if (this.current.hearts === 0) {
       this.current.events.push({ type: 'snake:died', cause });
-      this.fail('hearts');
+
+      // Campaign failures go through the objective system so its state keeps a
+      // typed failure reason; endless has no objective and fails directly.
+      if (this.objectiveConfig) {
+        this.evaluateObjectives(0);
+      } else {
+        this.fail('hearts');
+      }
+
       return;
     }
 
@@ -635,6 +758,7 @@ export class GameEngine {
       type: 'level:complete',
       score: this.current.score,
       timeSec: this.current.timeSec,
+      stars: 0,
     });
   }
 

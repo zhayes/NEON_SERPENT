@@ -103,8 +103,8 @@ flowchart LR
 
 - [x] `LevelDef` + Zod schema；ASCII 地图解析器。
 - [x] 关卡校验器 `validate:levels`（尺寸、出生点、重叠、可达性）。
-- [ ] 目标系统：collect / golden / survive / length / score。
-- [ ] 星级计算（par time、无伤）。
+- [x] 目标系统：collect / golden / survive / length / score。
+- [x] 星级计算（par time、无伤）。
 - [ ] 关卡选择界面（5 章标签 + 节点 + 锁/星）。
 - [ ] 关卡开场卡 + 3-2-1 倒计时。
 - [ ] 结算界面（星级、分数拆分、最佳、下一关/重试）。
@@ -286,7 +286,7 @@ flowchart LR
 | --- | --- | --- |
 | M0 | 完成 | 工程、设计令牌、主菜单与冒烟测试就绪 |
 | M1 | 完成 | 无尽模式可玩；Canvas/HUD/键盘/暂停/结算/内存最高分与调试面板均已接入 |
-| M2 | 进行中 | 关卡数据层与 `validate:levels` 校验器完成；目标、星级、界面、存档与第 1 章待办 |
+| M2 | 进行中 | 关卡数据层、`validate:levels` 校验器、目标系统与星级计算完成；界面、存档与第 1 章待办 |
 | M3 | 未开始 | — |
 | M4 | 未开始 | — |
 | M5 | 未开始 | — |

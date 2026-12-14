@@ -8,5 +8,7 @@ export type {
   GamePhase,
   GameSnapshot,
   GameState,
+  ObjectiveProgress,
+  ObjectiveState,
   Vec,
 } from './types';

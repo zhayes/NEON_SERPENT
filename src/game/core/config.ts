@@ -17,6 +17,13 @@ export const INPUT_BUFFER_SIZE = 2;
 export const COMBO_WINDOW_SEC = 4.5;
 export const COMBO_MAX_MULT = 8;
 
+/**
+ * Star rating: ★ = objective met, ★★ = one bonus condition (par time or
+ * flawless), ★★★ = objective met + par time + flawless. See docs/03 §4.3.
+ */
+export const MAX_STARS = 3;
+export const FLAWLESS_MAX_DAMAGE = 0;
+
 export const INVULN_AFTER_RESPAWN_SEC = 2.0;
 export const INVULN_AFTER_SHIELD_SEC = 1.0;
 export const DAMAGE_SCORE_PENALTY = 25;

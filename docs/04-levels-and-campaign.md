@@ -30,8 +30,8 @@
 **星级基线**：
 
 - ★ 完成主目标。
-- ★★ 在 `parTimeSec` 内完成（生存关改为收集 `secondaryTarget` 个食物）。
-- ★★★ 无伤完成（Boss：无伤击败）。
+- ★★ 达标 + 追加条件之一：在 `parTimeSec` 内完成 **或** 无伤（生存关把 par 条件替换为收集 `secondaryTarget` 个食物）。
+- ★★★ 达标 + `parTimeSec` 内完成 + 无伤（Boss：无伤击败；生存关：收集 `secondaryTarget` 个食物 + 无伤）。
 
 ## 3. 章节概览
 
