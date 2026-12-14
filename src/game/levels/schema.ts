@@ -1,0 +1,132 @@
+/**
+ * Declarative level data. This module only describes shape and validation; it
+ * never reads the DOM or storage, so level definitions stay usable in Node.
+ *
+ * The zod schema is the single source of truth for the runtime type: `LevelDef`
+ * is derived from it, while the parser turns the ASCII map into board entities.
+ */
+import { z } from 'zod';
+
+export const POWER_UP_IDS = [
+  'surge',
+  'slow',
+  'magnet',
+  'phase',
+  'trim',
+  'shield',
+  'multiplier',
+  'blast',
+  'lucky',
+] as const;
+
+export type PowerUpId = (typeof POWER_UP_IDS)[number];
+
+export const powerUpIdSchema = z.enum(POWER_UP_IDS);
+
+export const OBJECTIVE_TYPES = ['collect', 'golden', 'survive', 'length', 'score'] as const;
+
+export type ObjectiveType = (typeof OBJECTIVE_TYPES)[number];
+
+/**
+ * `target` is a count for collect/golden/length/score and seconds for survive.
+ * Keeping one numeric field lets the objective system treat every objective
+ * uniformly; the objective type decides how progress is counted.
+ */
+export const objectiveSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('collect'), target: z.number().int().positive() }),
+  z.object({ type: z.literal('golden'), target: z.number().int().positive() }),
+  z.object({ type: z.literal('survive'), target: z.number().int().positive() }),
+  z.object({ type: z.literal('length'), target: z.number().int().positive() }),
+  z.object({ type: z.literal('score'), target: z.number().int().positive() }),
+]);
+
+export type Objective = z.infer<typeof objectiveSchema>;
+
+export const speedConfigSchema = z.object({
+  base: z.number().positive(),
+  rampPerFood: z.number().nonnegative().optional(),
+  cap: z.number().positive().optional(),
+});
+
+export type SpeedConfig = z.infer<typeof speedConfigSchema>;
+
+export const foodConfigSchema = z
+  .object({
+    normalOnBoard: z.number().int().min(1).default(1),
+    goldenEvery: z.number().int().positive().optional(),
+    goldenAtStart: z.boolean().optional(),
+    prismEvery: z.number().int().positive().optional(),
+    secondaryTarget: z.number().int().positive().optional(),
+  })
+  .default({ normalOnBoard: 1 });
+
+export type FoodConfig = z.infer<typeof foodConfigSchema>;
+
+export const powerUpSpawnConfigSchema = z.object({
+  minSec: z.number().nonnegative(),
+  maxSec: z.number().nonnegative(),
+});
+
+export type PowerUpSpawnConfig = z.infer<typeof powerUpSpawnConfigSchema>;
+
+/**
+ * ASCII maps may be authored either as a multiline string or as an array of
+ * rows. The schema normalises both forms to `string[]` so parsing and level
+ * comparison only ever deal with one representation.
+ */
+export const asciiMapSchema = z
+  .union([z.string().min(1), z.array(z.string()).min(1)])
+  .transform((value) => {
+    if (typeof value !== 'string') {
+      return value.map((row) => row.replace(/\r$/, ''));
+    }
+
+    const normalized = value.replace(/\r\n?/g, '\n');
+    const rows = normalized.split('\n');
+
+    // Keep schema normalisation in sync with parseLevel: a trailing newline is
+    // a formatting artifact, not an extra row.
+    if (rows.length > 1 && rows[rows.length - 1] === '') {
+      rows.pop();
+    }
+
+    return rows;
+  });
+
+export const levelDefSchema = z.object({
+  id: z.string().regex(/^\d+-\d+$/, 'Level id must use the "chapter-index" format, e.g. "1-1"'),
+  chapter: z.number().int().min(1).max(5),
+  index: z.number().int().min(1).max(6),
+  name: z.string().min(1),
+  nameEn: z.string().min(1).optional(),
+  ascii: asciiMapSchema,
+  objectives: z.array(objectiveSchema).min(1),
+  hearts: z.number().int().min(1).max(5).default(3),
+  timeLimitSec: z.number().positive().optional(),
+  parTimeSec: z.number().min(30).optional(),
+  speed: speedConfigSchema,
+  food: foodConfigSchema,
+  availablePowerUps: z
+    .union([z.array(powerUpIdSchema), z.literal('none'), z.literal('all')])
+    .default('none'),
+  powerUpSpawn: powerUpSpawnConfigSchema.optional(),
+  seed: z.string().min(1).optional(),
+});
+
+export type LevelDef = z.infer<typeof levelDefSchema>;
+export type LevelDefInput = z.input<typeof levelDefSchema>;
+
+/** PascalCase alias kept alongside the camelCase schema for call-site clarity. */
+export const LevelDefSchema = levelDefSchema;
+export const ObjectiveSchema = objectiveSchema;
+
+/** Convenience for systems that only care about the primary objective. */
+export function primaryObjective(level: Pick<LevelDef, 'objectives'>): Objective {
+  const [first] = level.objectives;
+
+  if (!first) {
+    throw new Error('Level definition has no objectives');
+  }
+
+  return first;
+}

@@ -1,6 +1,6 @@
 # 04 关卡与战役
 
-> 状态：已定稿 ｜ 最后更新：2026-12-11
+> 状态：已定稿 ｜ 最后更新：2026-12-14
 > 本文的关卡表是数值源真相；实现时必须同步到 `src/game/levels/definitions/chapterN.ts`。
 
 ## 1. 设计原则
@@ -210,23 +210,20 @@ stateDiagram-v2
 
 ### 11.1 `LevelDef`
 
+实现位于 `src/game/levels/schema.ts`。Zod schema 是唯一校验源，`LevelDef` 类型由 schema 推导（同时导出 `levelDefSchema` 与 `LevelDefSchema` 两个名字），避免类型与运行时校验漂移。
+
 ```ts
 interface LevelDef {
   id: string;                 // '3-4'
   chapter: number;            // 1..5
   index: number;              // 1..6
   name: string;               // 中文名
-  nameEn: string;             // 英文名
-  board: {
-    cols: number;
-    rows: number;
-    layout: string[];         // 长度 rows，每行 cols 个字符
-  };
-  spawn: { x: number; y: number; dir: Direction };
-  objective: Objective;
-  hearts: number;
+  nameEn?: string;            // 英文名
+  ascii: string | string[];   // 解析后归一化为 string[]
+  objectives: Objective[];    // 至少 1 条；objectives[0] 为主目标
+  hearts: number;             // 默认 3
   timeLimitSec?: number;
-  parTimeSec?: number;
+  parTimeSec?: number;        // ≥ 30
   speed: { base: number; rampPerFood?: number; cap?: number };
   food: {
     normalOnBoard: number;    // 默认 1（无尽 2）
@@ -235,16 +232,22 @@ interface LevelDef {
     prismEvery?: number;
     secondaryTarget?: number; // 生存关的 ★★ 收集目标
   };
-  powerUps: PowerUpId[] | 'none' | 'all';
+  availablePowerUps: PowerUpId[] | 'none' | 'all'; // 默认 'none'
   powerUpSpawn?: { minSec: number; maxSec: number };
-  modifiers?: Modifier[];     // wrap / darkness / time-rift / shrinking / radiation
-  hazards?: HazardDef[];      // 激光、移动墙、地雷、辐射等
-  enemies?: EnemyDef[];       // rival / hunter / echo
-  boss?: BossDef;
-  tutorial?: { title: string; body: string }[];
   seed?: string;              // 不填则用 id 的 hash
 }
+
+type Objective =
+  | { type: 'collect'; target: number }
+  | { type: 'golden'; target: number }
+  | { type: 'survive'; target: number } // target 为存活秒数
+  | { type: 'length'; target: number }
+  | { type: 'score'; target: number };
 ```
+
+- `spawn` 不再单独声明：ASCII 中的 `P` 是出生点的唯一来源，解析器固定返回 `{ x, y, dir: 'right' }`。这样地图与出生点不会出现两份不一致的数据。
+- `ascii` 可传多行字符串或行数组；schema 会统一为行数组。
+- `hazards` / `enemies` / `boss` / `modifiers` / `tutorial` 等 M3+ 字段尚未进入 M2 的 schema；实现对应里程碑时再扩展，避免提前承诺未实现能力。
 
 ### 11.2 ASCII 地图字符
 
@@ -264,7 +267,9 @@ interface LevelDef {
 | `M` | 固定地雷（也可在 `hazards` 中声明） |
 
 - 动态实体（移动墙、激光、猎手、竞争者、辐射源、Boss）统一放在 `hazards` / `enemies` / `boss` 数组里，避免 ASCII 表达复杂运动。
-- 地图必须是矩形；不足 `cols` 的行在校验时报错，不允许自动补齐。
+- 地图必须是矩形；不足宽度的行在校验时报错，不允许自动补齐。
+- 解析器 `parseLevel()` 的最小尺寸为 4×4、最大为 64×64；空地图、非矩形、未知字符、0 个或多个 `P` 都会 fail fast，错误信息带 1 起始的行号/列号。
+- `parseLevel()` 返回 `{ width, height, walls, phaseWalls, conveyors, portals, portalPairs, spawn, foods, goldenFoods, mines }`。传送门按 1–4 号对输出端点；单端点合法性留给 `validate:levels` 的配对校验处理。
 
 ### 11.3 示例（示意尺寸，非实际关卡）
 
@@ -275,29 +280,22 @@ const example: LevelDef = {
   index: 2,
   name: '折叠空间',
   nameEn: 'Fold Space',
-  board: {
-    cols: 12,
-    rows: 8,
-    layout: [
-      '............',
-      '.####..####.',
-      '.#..#A.#..#.',
-      '.#..#..#..#.',
-      '.#..#..#a.#.',
-      '.#..#..#..#.',
-      '.####..####.',
-      '.....P......',
-    ],
-  },
-  spawn: { x: 5, y: 7, dir: 'right' },
-  objective: { type: 'collect', target: 12 },
+  ascii: [
+    '............',
+    '.####..####.',
+    '.#..#A.#..#.',
+    '.#..#..#..#.',
+    '.#..#..#a.#.',
+    '.#..#..#..#.',
+    '.####..####.',
+    '.....P......',
+  ],
+  objectives: [{ type: 'collect', target: 12 }],
   hearts: 3,
   parTimeSec: 80,
   speed: { base: 6.0 },
   food: { normalOnBoard: 1, goldenEvery: 6 },
-  powerUps: ['magnet'],
-  hazards: [],
-  enemies: [],
+  availablePowerUps: ['magnet'],
 };
 ```
 
@@ -326,7 +324,7 @@ const example: LevelDef = {
 以下任一失败则构建失败（开发期）或回退安全关（生产期）：
 
 1. `id` 唯一、格式 `章-序`、章内序号连续。
-2. `layout` 行数 = `rows`，每行字符数 = `cols`。
+2. `ascii` 非空；行数、每行字符数均在 4..64 内，且所有行等宽（不允许自动补齐）。
 3. 恰好一个 `P`；出生点及自动补的 3 格身体落在空地。
 4. 目标类型合法；`target > 0`；生存关 `timeLimitSec` 存在。
 5. 普通食物常驻数 ≥ 1；至少 1 个空格。
@@ -335,7 +333,7 @@ const example: LevelDef = {
 8. 移动墙的行程两端都在界内，且至少一端可通行。
 9. 激光不覆盖出生点与核心；每条激光至少有 2 格。
 10. 静态墙不会把棋盘切成 < 20% 的孤立区域（用 flood fill 检查可达率）。
-11. `powerUps` 中的 id 必须存在于道具表；关卡若声明 `all`，需确认该章已解锁全部道具。
+11. `availablePowerUps` 中的 id 必须存在于道具表；关卡若声明 `all`，需确认该章已解锁全部道具。
 12. `parTimeSec` 不少于 30；`timeLimitSec` 大于 `parTimeSec`（若同时存在）。
 
 ## 14. 内容验收清单
