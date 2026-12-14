@@ -5,5 +5,6 @@ export * from './grid';
 export * from './snake';
 export * from './collision';
 export * from './input-buffer';
+export * from './debug-stats';
 export * from './engine';
 export * from './events';

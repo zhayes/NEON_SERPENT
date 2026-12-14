@@ -29,6 +29,7 @@ npm run verify    # typecheck + lint + test + build
 - 方向键 / WASD：转向
 - `P` / `Esc`：暂停 / 继续（窗口失焦、页面隐藏时自动暂停）
 - `R`：重开本局
+- `?debug=1`：显示调试覆盖层（FPS、tick 耗时、实体数、seed、phase）；开发模式下默认显示
 
 ## 目录
 

@@ -1,6 +1,7 @@
 import { COMBO_WINDOW_SEC } from '@/game/core/config';
 import { formatElapsed, formatScore, formatSpeed } from '../game/format';
 import { useScreenNavigation } from '../shell/AppShell';
+import { DebugOverlay } from '../shell/DebugOverlay';
 import { useEndlessGame } from '../shell/useGame';
 
 function comboRatio(remainingSec: number): number {
@@ -9,7 +10,9 @@ function comboRatio(remainingSec: number): number {
 
 export function GameScreen() {
   const { finishRun, navigate } = useScreenNavigation();
-  const { canvasRef, hud, paused, togglePause, restart } = useEndlessGame({ onFinish: finishRun });
+  const { canvasRef, hud, paused, debugStats, togglePause, restart } = useEndlessGame({
+    onFinish: finishRun,
+  });
 
   return (
     <section
@@ -115,6 +118,8 @@ export function GameScreen() {
           </div>
         ) : null}
       </div>
+
+      {debugStats ? <DebugOverlay stats={debugStats} /> : null}
 
       <footer className="game__footer">
         <span>方向键 / WASD 转向</span>

@@ -283,11 +283,11 @@ jobs:
 
 ## 10. 调试工具
 
-- `?debug=1`：显示 FPS、tick 耗时、实体数、seed、当前关卡 id。
+- `?debug=1`（DEV 默认开启）：显示 FPS、tick 均值/峰值、实体数、seed、phase。
 - 调试面板（DEV）：+1 食物、+1 道具、无敌、下一关、强制完成、显示碰撞格。
 - `window.__NEON__.debug.snapshot()`：导出状态 JSON，便于粘贴到 Bug 报告。
 - 控制台命令：`neon.grant('phase')`、`neon.teleport(x,y)`（仅 DEV）。
-- 不在生产包中暴露调试钩子、seed 或存档内部结构。
+- 默认生产包不暴露调试钩子、seed 或存档内部结构；仅显式携带 `?debug=1` 的会话展示只读调试快照。
 
 ## 11. 验收定义（与 AGENTS.md 一致）
 

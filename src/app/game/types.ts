@@ -20,3 +20,14 @@ export interface GameHudState extends EndlessRunStats {
   readonly comboRemainingSec: number;
   readonly hearts: number;
 }
+
+/** Read-only primitive snapshot consumed by the debug overlay. */
+export interface DebugStatsSnapshot {
+  readonly fps: number;
+  readonly tickMeanMs: number;
+  readonly tickPeakMs: number;
+  readonly snakeLength: number;
+  readonly foodCount: number;
+  readonly seed: string;
+  readonly phase: GamePhase;
+}

@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { GameEngine } from '@/game/core/engine';
+import { RollingStats } from '@/game/core/debug-stats';
 import type { Direction } from '@/game/core/types';
 import { GameRenderer } from '@/game/render/renderer';
 import { readRenderPalette } from '@/app/game/canvas-theme';
-import type { EndlessRunStats, GameHudState } from '@/app/game/types';
+import { isDebugOverlayEnabled } from '@/app/game/debug';
+import type { DebugStatsSnapshot, EndlessRunStats, GameHudState } from '@/app/game/types';
 
 const HUD_REFRESH_MS = 100;
 const MAX_FRAME_MS = 100;
 const MAX_DPR = 2;
+const DEBUG_WINDOW_SIZE = 120;
 const KEY_DIRECTIONS: Readonly<Record<string, Direction | undefined>> = {
   ArrowUp: 'up',
   ArrowDown: 'down',
@@ -40,6 +43,25 @@ function readHud(engine: GameEngine): GameHudState {
   };
 }
 
+function readDebugStats(
+  engine: GameEngine,
+  seed: string,
+  frameStats: RollingStats,
+  tickStats: RollingStats,
+): DebugStatsSnapshot {
+  const state = engine.state;
+
+  return {
+    fps: frameStats.mean(),
+    tickMeanMs: tickStats.mean(),
+    tickPeakMs: tickStats.peak(),
+    snakeLength: state.snake.cells.length,
+    foodCount: state.foods.length,
+    seed,
+    phase: state.phase,
+  };
+}
+
 const INITIAL_HUD: GameHudState = {
   phase: 'intro',
   score: 0,
@@ -61,6 +83,7 @@ export interface EndlessGameControls {
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   readonly hud: GameHudState;
   readonly paused: boolean;
+  readonly debugStats: DebugStatsSnapshot | null;
   togglePause(): void;
   restart(): void;
 }
@@ -74,6 +97,8 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
   const [paused, setPaused] = useState(false);
+  const [debugEnabled] = useState(isDebugOverlayEnabled);
+  const [debugStats, setDebugStats] = useState<DebugStatsSnapshot | null>(null);
   const [sessionId, setSessionId] = useState(0);
   const onFinishRef = useRef(onFinish);
 
@@ -116,7 +141,10 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
       return;
     }
 
-    const engine = new GameEngine({ mode: 'endless', seed: createRunSeed() });
+    const runSeed = createRunSeed();
+    const engine = new GameEngine({ mode: 'endless', seed: runSeed });
+    const frameStats = debugEnabled ? new RollingStats(DEBUG_WINDOW_SIZE) : null;
+    const tickStats = debugEnabled ? new RollingStats(DEBUG_WINDOW_SIZE) : null;
     const renderer = new GameRenderer(context, readRenderPalette());
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let disposed = false;
@@ -130,6 +158,10 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
     engine.start();
     setPaused(false);
     pushHud(engine);
+
+    if (frameStats && tickStats) {
+      setDebugStats(readDebugStats(engine, runSeed, frameStats, tickStats));
+    }
 
     const syncMotion = (): void => {
       renderer.setReducedMotion(motionQuery.matches);
@@ -169,13 +201,25 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
       const deltaMs = Math.min(Math.max(0, now - lastFrameAt), MAX_FRAME_MS);
       lastFrameAt = now;
 
+      if (frameStats && deltaMs > 0) {
+        frameStats.push(1000 / deltaMs);
+      }
+
       if (engine.state.phase === 'playing') {
         accumulatorMs += deltaMs;
         let failed = false;
 
         while (accumulatorMs >= engine.tickMs && engine.state.phase === 'playing') {
           const stepMs = engine.tickMs;
-          engine.tick();
+
+          if (tickStats) {
+            const tickStartedAt = performance.now();
+            engine.tick();
+            tickStats.push(performance.now() - tickStartedAt);
+          } else {
+            engine.tick();
+          }
+
           accumulatorMs -= stepMs;
 
           for (const event of engine.drainEvents()) {
@@ -203,6 +247,10 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
       if (now - lastHudAt >= HUD_REFRESH_MS) {
         lastHudAt = now;
         setHud(readHud(engine));
+
+        if (frameStats && tickStats) {
+          setDebugStats(readDebugStats(engine, runSeed, frameStats, tickStats));
+        }
       }
 
       if (!disposed) {
@@ -285,8 +333,7 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
       resizeObserver.disconnect();
       engineRef.current = null;
     };
-  }, [sessionId, pushHud, restart, togglePause]);
+  }, [sessionId, debugEnabled, pushHud, restart, togglePause]);
 
-  return { canvasRef, hud, paused, togglePause, restart };
+  return { canvasRef, hud, paused, debugStats, togglePause, restart };
 }
-
