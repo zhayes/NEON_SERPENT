@@ -1,4 +1,5 @@
 import './screens/screens.css';
+import { CampaignScreen } from './screens/CampaignScreen';
 import { GameScreen } from './screens/GameScreen';
 import { MenuScreen } from './screens/MenuScreen';
 import { PlaceholderScreen } from './screens/PlaceholderScreen';
@@ -13,7 +14,7 @@ function ScreenRouter() {
     case 'menu':
       return <MenuScreen />;
     case 'campaign':
-      return <PlaceholderScreen screen="campaign" />;
+      return <CampaignScreen />;
     case 'game':
       return <GameScreen />;
     case 'result':

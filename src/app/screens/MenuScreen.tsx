@@ -14,7 +14,7 @@ interface MenuEntry {
 }
 
 const MODE_ENTRIES: readonly MenuEntry[] = [
-  { label: '战役', english: 'CAMPAIGN', hint: '30 个关卡 · 即将开放', target: 'campaign' },
+  { label: '战役', english: 'CAMPAIGN', hint: '5 章 × 6 关 · 第 1 章开放', target: 'campaign' },
   { label: '无尽', english: 'ENDLESS', hint: '在深空中尽可能久地存活', target: 'game' },
   { label: '每日', english: 'DAILY', hint: '每日挑战 · 即将开放', target: 'game' },
 ];

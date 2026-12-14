@@ -1,6 +1,6 @@
 import { useScreenNavigation, type ScreenId } from '../shell/AppShell';
 
-type PlaceholderId = Extract<ScreenId, 'campaign' | 'stats'>;
+type PlaceholderId = Extract<ScreenId, 'stats'>;
 
 interface PlaceholderContent {
   readonly eyebrow: string;
@@ -10,12 +10,6 @@ interface PlaceholderContent {
 }
 
 const CONTENT: Record<PlaceholderId, PlaceholderContent> = {
-  campaign: {
-    eyebrow: 'CAMPAIGN // 5 CHAPTERS',
-    title: '战役',
-    english: 'CAMPAIGN',
-    body: '5 章 × 6 关的关卡地图会在 M2 接入。当前先保留屏幕状态与返回路径。',
-  },
   stats: {
     eyebrow: 'ARCHIVE // LOCAL ONLY',
     title: '统计',
