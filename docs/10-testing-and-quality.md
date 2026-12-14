@@ -224,7 +224,7 @@ npm run bench
 合并/交付前：
 
 ```bash
-npm run verify   # typecheck + lint + test + build
+npm run verify   # typecheck + lint + validate:levels + test + build
 npm run test:e2e # 冒烟
 ```
 

@@ -17,8 +17,9 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "validate:levels": "vite-node scripts/validate-levels.ts",
     "test:e2e": "playwright test",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "verify": "npm run typecheck && npm run lint && npm run validate:levels && npm run test && npm run build"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",

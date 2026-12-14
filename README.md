@@ -1,6 +1,6 @@
 # 霓虹蛇行 / NEON SERPENT
 
-霓虹街机风网页贪吃蛇。本仓库当前处于 **M1 核心无尽可玩** 阶段：M0 工程骨架与设计系统已完成，无尽模式已接入 Canvas 渲染、HUD、键盘操作、暂停/失焦自动暂停与内存最高分结算。
+霓虹街机风网页贪吃蛇。本仓库当前处于 **M2 战役框架** 开发中：关卡数据层（`LevelDef` + Zod + ASCII 解析 + 注册表）与 `validate:levels` 校验器已完成，目标/星级/关卡选择/存档与第 1 章关卡仍在实现。
 
 完整设计文档见 [`AGENTS.md`](./AGENTS.md) 与 [`docs/README.md`](./docs/README.md)。
 
@@ -20,8 +20,9 @@ npm run typecheck # tsc --noEmit
 npm run lint      # ESLint 9 flat config
 npm run format    # Prettier 写入
 npm run test      # Vitest 单元/集成测试
+npm run validate:levels # 关卡数据校验（尺寸/出生点/重叠/可达性）
 npm run test:e2e  # Playwright 冒烟测试（首次需 npx playwright install chromium）
-npm run verify    # typecheck + lint + test + build
+npm run verify    # typecheck + lint + validate:levels + test + build
 ```
 
 ## 操作

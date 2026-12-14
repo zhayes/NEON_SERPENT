@@ -46,7 +46,7 @@ npm run format       # Prettier 写入
 npm run test         # Vitest 单次运行
 npm run test:watch   # Vitest watch
 npm run test:e2e     # Playwright 冒烟测试
-npm run verify       # typecheck + lint + test + build（提交前必跑）
+npm run verify       # typecheck + lint + validate:levels + test + build（提交前必跑）
 ```
 
 约定：Node ≥ 20；包管理器只用 `npm`，不要混用 pnpm/yarn；不要提交 `node_modules`、`dist`、`test-results`。

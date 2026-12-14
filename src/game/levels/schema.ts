@@ -110,6 +110,12 @@ export const levelDefSchema = z.object({
     .union([z.array(powerUpIdSchema), z.literal('none'), z.literal('all')])
     .default('none'),
   powerUpSpawn: powerUpSpawnConfigSchema.optional(),
+  /**
+   * Explicit opt-in to boundary wrapping. The board edge is otherwise a solid
+   * wall; M3 owns the gameplay modifier, but levels declare the intent now so
+   * validation can reason about reachability and closed borders.
+   */
+  wrap: z.boolean().default(false),
   seed: z.string().min(1).optional(),
 });
 
