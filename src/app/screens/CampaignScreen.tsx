@@ -73,7 +73,7 @@ function nodeAriaLabel(node: CampaignLevelNode): string {
 }
 
 export function CampaignScreen({ progress = EMPTY_CAMPAIGN_PROGRESS }: CampaignScreenProps) {
-  const { navigate } = useScreenNavigation();
+  const { navigate, startLevel } = useScreenNavigation();
   const [selectedChapter, setSelectedChapter] = useState(1);
 
   const activeMeta = chapterMeta(selectedChapter);
@@ -219,7 +219,7 @@ export function CampaignScreen({ progress = EMPTY_CAMPAIGN_PROGRESS }: CampaignS
                 disabled={!node.unlocked}
                 aria-disabled={!node.unlocked}
                 aria-label={nodeAriaLabel(node)}
-                onClick={() => navigate('game')}
+                onClick={() => startLevel(node.id)}
               >
                 <span className="campaign-node__top">
                   <span className="campaign-node__id">{node.id}</span>

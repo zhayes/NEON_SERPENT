@@ -15,6 +15,8 @@ export interface EndlessRunSummary extends EndlessRunStats {
 
 export interface GameHudState extends EndlessRunStats {
   readonly phase: GamePhase;
+  /** Fixed logic ticks advanced; exposed on the screen for smoke-test assertions. */
+  readonly tick: number;
   readonly combo: number;
   readonly multiplier: number;
   readonly comboRemainingSec: number;

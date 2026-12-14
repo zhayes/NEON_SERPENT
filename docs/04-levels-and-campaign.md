@@ -261,6 +261,7 @@ type Objective =
 - `ascii` 可传多行字符串或行数组；schema 会统一为行数组。地图尺寸由行数与行宽声明，解析器/校验器拒绝非矩形与 4×4..64×64 之外的尺寸。
 - 棋盘边界默认由引擎封闭（边界外 = 墙）；只有 `wrap: true` 时才允许蛇头跨越边界，因此开放边界必须在 `LevelDef` 上显式声明。
 - `hazards` / `enemies` / `boss` / `modifiers` / `tutorial` 等 M3+ 字段尚未进入 M2 的 schema；`wrap` 目前只是供校验器使用的显式声明，完整修正器玩法在 M3 接入。
+- 关卡开场卡只读同一份 `LevelDef`：编号、名称来自关卡数据，目标文案由 `objectives` 的类型与 target 生成（`src/app/campaign/objective-text.ts`），不在界面里复制关卡字符串。3-2-1 倒计时由 rAF delta 累加驱动；结束前引擎保持 `intro` 不 `start()`，倒计时期间忽略操作，Esc 取消并返回章节页。
 
 ### 11.2 ASCII 地图字符
 

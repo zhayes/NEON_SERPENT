@@ -1,36 +1,65 @@
+import { useCallback } from 'react';
 import { COMBO_WINDOW_SEC } from '@/game/core/config';
+import { requireLevel } from '@/game/levels/registry';
+import { levelObjectiveTexts } from '../campaign/objective-text';
 import { formatElapsed, formatScore, formatSpeed } from '../game/format';
 import { useScreenNavigation } from '../shell/AppShell';
 import { DebugOverlay } from '../shell/DebugOverlay';
-import { useEndlessGame } from '../shell/useGame';
+import { useGame } from '../shell/useGame';
 
 function comboRatio(remainingSec: number): number {
   return Math.min(Math.max(remainingSec / COMBO_WINDOW_SEC, 0), 1);
 }
 
 export function GameScreen() {
-  const { finishRun, navigate } = useScreenNavigation();
-  const { canvasRef, hud, paused, debugStats, togglePause, restart } = useEndlessGame({
+  const { finishRun, navigate, selectedLevelId, reducedMotion } = useScreenNavigation();
+  const level = selectedLevelId ? requireLevel(selectedLevelId) : null;
+  const cancelIntro = useCallback(() => navigate('campaign'), [navigate]);
+  const {
+    canvasRef,
+    hud,
+    paused,
+    intro,
+    debugStats,
+    beginIntro,
+    cancelIntro: cancel,
+    togglePause,
+    restart,
+  } = useGame({
     onFinish: finishRun,
+    level,
+    onCancelIntro: cancelIntro,
+    reducedMotion,
   });
+
+  const introOpen = level !== null && intro.stage !== 'done';
+  const objectiveTexts = level ? levelObjectiveTexts(level) : [];
 
   return (
     <section
       className="screen screen--game game"
       data-testid="screen-game"
+      data-phase={hud.phase}
+      data-tick={hud.tick}
       aria-labelledby="game-title"
     >
       <header className="game__header">
         <div className="game__heading">
-          <p className="eyebrow">ENDLESS // SECTOR 01</p>
-          <h1 className="game__title" id="game-title">
-            无尽 <span className="game__title-en">ENDLESS</span>
+          <p className="eyebrow">
+            {level ? `LEVEL ${level.id} // CAMPAIGN` : 'ENDLESS // SECTOR 01'}
+          </p>
+          <h1 className="game__title" id="game-title" data-testid="game-title">
+            {level ? level.name : '无尽'}{' '}
+            <span className="game__title-en">
+              {level ? (level.nameEn ?? 'CAMPAIGN') : 'ENDLESS'}
+            </span>
           </h1>
         </div>
         <button
           className="button button--secondary game__pause-button"
           type="button"
           onClick={togglePause}
+          disabled={introOpen}
           aria-pressed={paused}
           data-testid="game-pause-button"
         >
@@ -83,8 +112,88 @@ export function GameScreen() {
           className="game__canvas"
           data-testid="game-canvas"
           role="application"
-          aria-label="无尽模式棋盘。方向键或 WASD 转向，P 或 Esc 暂停。"
+          aria-label={
+            level
+              ? `${level.name} 棋盘。方向键或 WASD 转向，P 或 Esc 暂停。`
+              : '无尽模式棋盘。方向键或 WASD 转向，P 或 Esc 暂停。'
+          }
         />
+
+        {level && intro.stage !== 'done' ? (
+          <div
+            className="game__overlay game-intro"
+            data-testid="level-intro"
+            data-stage={intro.stage}
+            data-reduced-motion={reducedMotion ? 'true' : 'false'}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${level.id} ${level.name} 开场`}
+          >
+            <div className="game__overlay-card game-intro__card">
+              {intro.stage === 'countdown' ? (
+                <>
+                  <p className="eyebrow">LINK SYNC // {level.id}</p>
+                  <div
+                    className="game-intro__count"
+                    data-testid="level-intro-count"
+                    aria-live="polite"
+                  >
+                    <span key={intro.value}>{intro.value}</span>
+                  </div>
+                  <p className="game__overlay-copy">倒计时结束自动开始。按 Esc 取消并返回章节。</p>
+                  <div className="game__overlay-actions">
+                    <button
+                      className="button button--secondary"
+                      type="button"
+                      data-testid="level-intro-cancel"
+                      onClick={cancel}
+                    >
+                      取消并返回章节 / CANCEL
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="eyebrow">
+                    CHAPTER {String(level.chapter).padStart(2, '0')} // LEVEL {level.id}
+                  </p>
+                  <h2 className="game__overlay-title" id="level-intro-title">
+                    {level.name}{' '}
+                    <span className="game__overlay-title-en">{level.nameEn ?? 'CAMPAIGN'}</span>
+                  </h2>
+                  <p className="game-intro__objective" data-testid="level-intro-objective">
+                    <span className="game-intro__objective-label">目标</span>{' '}
+                    {objectiveTexts.join(' · ')}
+                  </p>
+                  <ul className="game-intro__tips" aria-label="操作提示">
+                    <li>方向键 / WASD 转向</li>
+                    <li>P / Esc 暂停 · R 重开</li>
+                    <li>Esc 取消开场并返回章节</li>
+                  </ul>
+                  <div className="game__overlay-actions">
+                    <button
+                      className="button button--primary"
+                      type="button"
+                      autoFocus
+                      data-testid="level-intro-start"
+                      onClick={beginIntro}
+                    >
+                      开始 / START
+                    </button>
+                    <button
+                      className="button button--secondary"
+                      type="button"
+                      data-testid="level-intro-back"
+                      onClick={cancel}
+                    >
+                      返回章节 / BACK
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        ) : null}
 
         {paused ? (
           <div className="game__overlay" data-testid="game-pause-overlay" role="dialog" aria-modal>

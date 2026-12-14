@@ -84,6 +84,10 @@ test('campaign is keyboard playable and Escape returns to the menu', async ({ pa
   await expect(page.getByTestId('level-node-1-1')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('screen-game')).toBeVisible();
+  await expect(page.getByTestId('level-intro')).toBeVisible();
+
+  await page.getByTestId('level-intro-start').click();
+  await expect(page.getByTestId('level-intro')).toBeHidden({ timeout: 4_000 });
 
   await page.keyboard.press('p');
   await expect(page.getByTestId('game-pause-overlay')).toBeVisible();

@@ -2,13 +2,19 @@ import { useScreenNavigation } from '../shell/AppShell';
 
 const SETTINGS_GROUPS = [
   { label: '音频', detail: '主音量 / 音乐 / 音效' },
-  { label: '画面', detail: '减少动态效果 / 扫描线 / 色盲模式' },
+  { label: '画面', detail: '扫描线 / 色盲模式' },
   { label: '操作', detail: '键盘提示 / 触控方案 / 滑动灵敏度' },
   { label: '数据', detail: '导入 / 导出 / 清除进度' },
 ] as const;
 
 export function SettingsScreen() {
-  const { navigate } = useScreenNavigation();
+  const {
+    navigate,
+    reducedMotion,
+    systemReducedMotion,
+    reducedMotionOverride,
+    setReducedMotionOverride,
+  } = useScreenNavigation();
 
   return (
     <section
@@ -32,6 +38,24 @@ export function SettingsScreen() {
             <span className="settings-preview__state">即将开放</span>
           </div>
         ))}
+
+        <div className="settings-preview__row">
+          <span className="settings-preview__label">减少动态</span>
+          <span className="settings-preview__detail">
+            关闭缩放、闪烁与震动；系统偏好开启时始终生效。
+            {systemReducedMotion ? ' 当前：系统已开启。' : ''}
+          </span>
+          <button
+            className="ghost-button"
+            type="button"
+            data-testid="settings-reduced-motion"
+            aria-pressed={reducedMotion}
+            disabled={systemReducedMotion}
+            onClick={() => setReducedMotionOverride(!reducedMotionOverride)}
+          >
+            {reducedMotion ? '已开启' : '已关闭'}
+          </button>
+        </div>
       </div>
 
       <footer className="screen__actions">

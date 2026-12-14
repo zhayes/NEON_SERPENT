@@ -5,6 +5,15 @@ import type { Direction } from '@/game/core/types';
 import { GameRenderer } from '@/game/render/renderer';
 import { readRenderPalette } from '@/app/game/canvas-theme';
 import { isDebugOverlayEnabled } from '@/app/game/debug';
+import {
+  LEVEL_INTRO_DONE,
+  advanceLevelIntro,
+  beginLevelIntro,
+  createLevelIntroState,
+  type LevelIntroStage,
+  type LevelIntroState,
+} from '@/app/campaign/level-intro';
+import type { LevelDef } from '@/game/levels/schema';
 import type { DebugStatsSnapshot, EndlessRunStats, GameHudState } from '@/app/game/types';
 
 const HUD_REFRESH_MS = 100;
@@ -22,7 +31,11 @@ const KEY_DIRECTIONS: Readonly<Record<string, Direction | undefined>> = {
   d: 'right',
 };
 
-function createRunSeed(): string {
+function createRunSeed(level: LevelDef | null): string {
+  if (level) {
+    return level.seed ?? `campaign-${level.id}`;
+  }
+
   return `endless-${Date.now().toString(36)}`;
 }
 
@@ -31,6 +44,7 @@ function readHud(engine: GameEngine): GameHudState {
 
   return {
     phase: state.phase,
+    tick: state.tick,
     score: state.score,
     foodsEaten: state.stats.foodsEaten,
     maxCombo: state.stats.maxCombo,
@@ -64,6 +78,7 @@ function readDebugStats(
 
 const INITIAL_HUD: GameHudState = {
   phase: 'intro',
+  tick: 0,
   score: 0,
   foodsEaten: 0,
   maxCombo: 0,
@@ -75,39 +90,99 @@ const INITIAL_HUD: GameHudState = {
   hearts: 1,
 };
 
-interface UseEndlessGameOptions {
-  readonly onFinish: (stats: EndlessRunStats) => void;
+export interface LevelIntroView {
+  readonly stage: LevelIntroStage;
+  readonly value: number;
 }
 
-export interface EndlessGameControls {
+function introView(state: LevelIntroState): LevelIntroView {
+  return { stage: state.stage, value: state.value };
+}
+
+function initialState(level: LevelDef | null): LevelIntroState {
+  return level ? createLevelIntroState() : LEVEL_INTRO_DONE;
+}
+
+interface UseGameOptions {
+  readonly onFinish: (stats: EndlessRunStats) => void;
+  /** Campaign level; null runs endless and starts immediately. */
+  readonly level?: LevelDef | null;
+  readonly onCancelIntro?: () => void;
+  /** In-game reduced-motion setting; system preference is tracked separately. */
+  readonly reducedMotion?: boolean;
+}
+
+export interface GameControls {
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   readonly hud: GameHudState;
   readonly paused: boolean;
+  readonly intro: LevelIntroView;
   readonly debugStats: DebugStatsSnapshot | null;
+  beginIntro(): void;
+  cancelIntro(): void;
   togglePause(): void;
   restart(): void;
 }
 
 /**
- * Owns one endless run: fixed-step ticking, keyboard/blur handling, rendering
- * and the low-frequency HUD snapshot. React never advances the engine directly.
+ * Owns one run: fixed-step ticking, keyboard/blur handling, rendering and the
+ * low-frequency HUD snapshot. Campaign runs are created in `intro` and are only
+ * started after the rAF-driven countdown reports `done`; React never advances
+ * the engine directly.
  */
-export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGameControls {
+export function useGame({
+  onFinish,
+  level = null,
+  onCancelIntro,
+  reducedMotion = false,
+}: UseGameOptions): GameControls {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const rendererRef = useRef<GameRenderer | null>(null);
+  const reducedMotionRef = useRef(reducedMotion);
+  const introRef = useRef<LevelIntroState>(initialState(level));
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
   const [paused, setPaused] = useState(false);
+  const [intro, setIntro] = useState<LevelIntroView>(() => introView(introRef.current));
   const [debugEnabled] = useState(isDebugOverlayEnabled);
   const [debugStats, setDebugStats] = useState<DebugStatsSnapshot | null>(null);
   const [sessionId, setSessionId] = useState(0);
   const onFinishRef = useRef(onFinish);
+  const onCancelIntroRef = useRef(onCancelIntro);
 
   useEffect(() => {
     onFinishRef.current = onFinish;
   }, [onFinish]);
 
+  useEffect(() => {
+    onCancelIntroRef.current = onCancelIntro;
+  }, [onCancelIntro]);
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+    rendererRef.current?.setReducedMotion(reducedMotion);
+  }, [reducedMotion]);
+
   const pushHud = useCallback((engine: GameEngine) => {
     setHud(readHud(engine));
+  }, []);
+
+  const beginIntro = useCallback(() => {
+    const current = introRef.current;
+    const next = beginLevelIntro(current);
+
+    if (next === current) {
+      return;
+    }
+
+    introRef.current = next;
+    setIntro(introView(next));
+  }, []);
+
+  const cancelIntro = useCallback(() => {
+    if (introRef.current.stage !== 'done') {
+      onCancelIntroRef.current?.();
+    }
   }, []);
 
   const togglePause = useCallback(() => {
@@ -141,12 +216,15 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
       return;
     }
 
-    const runSeed = createRunSeed();
-    const engine = new GameEngine({ mode: 'endless', seed: runSeed });
+    const runSeed = createRunSeed(level);
+    const engine = new GameEngine(
+      level ? { mode: 'campaign', seed: runSeed, level } : { mode: 'endless', seed: runSeed },
+    );
     const frameStats = debugEnabled ? new RollingStats(DEBUG_WINDOW_SIZE) : null;
     const tickStats = debugEnabled ? new RollingStats(DEBUG_WINDOW_SIZE) : null;
     const renderer = new GameRenderer(context, readRenderPalette());
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const initialIntro = initialState(level);
     let disposed = false;
     let frameId = 0;
     let lastFrameAt = performance.now();
@@ -154,8 +232,15 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
     let accumulatorMs = 0;
     let resultSent = false;
 
+    introRef.current = initialIntro;
+    setIntro(introView(initialIntro));
     engineRef.current = engine;
-    engine.start();
+    rendererRef.current = renderer;
+
+    if (!level) {
+      engine.start();
+    }
+
     setPaused(false);
     pushHud(engine);
 
@@ -164,7 +249,7 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
     }
 
     const syncMotion = (): void => {
-      renderer.setReducedMotion(motionQuery.matches);
+      renderer.setReducedMotion(reducedMotionRef.current || motionQuery.matches);
     };
 
     const resize = (): void => {
@@ -203,6 +288,23 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
 
       if (frameStats && deltaMs > 0) {
         frameStats.push(1000 / deltaMs);
+      }
+
+      const currentIntro = introRef.current;
+
+      if (currentIntro.stage === 'countdown') {
+        const nextIntro = advanceLevelIntro(currentIntro, deltaMs);
+
+        if (nextIntro !== currentIntro) {
+          introRef.current = nextIntro;
+          setIntro(introView(nextIntro));
+
+          // The engine is created in `intro`; only this transition starts it.
+          if (nextIntro.stage === 'done') {
+            engine.start();
+            pushHud(engine);
+          }
+        }
       }
 
       if (engine.state.phase === 'playing') {
@@ -273,6 +375,19 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
       const key = event.key;
       const normalized = key.toLowerCase();
 
+      // Card/countdown ignore gameplay and pause keys; Escape is the only exit.
+      if (introRef.current.stage !== 'done') {
+        if (key === 'Escape') {
+          event.preventDefault();
+
+          if (!event.repeat) {
+            cancelIntro();
+          }
+        }
+
+        return;
+      }
+
       if (normalized === 'p' || key === 'Escape') {
         event.preventDefault();
 
@@ -332,8 +447,19 @@ export function useEndlessGame({ onFinish }: UseEndlessGameOptions): EndlessGame
       motionQuery.removeEventListener('change', syncMotion);
       resizeObserver.disconnect();
       engineRef.current = null;
+      rendererRef.current = null;
     };
-  }, [sessionId, debugEnabled, pushHud, restart, togglePause]);
+  }, [sessionId, debugEnabled, level, pushHud, restart, togglePause, beginIntro, cancelIntro]);
 
-  return { canvasRef, hud, paused, debugStats, togglePause, restart };
+  return {
+    canvasRef,
+    hud,
+    paused,
+    intro,
+    debugStats,
+    beginIntro,
+    cancelIntro,
+    togglePause,
+    restart,
+  };
 }

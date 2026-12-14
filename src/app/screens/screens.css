@@ -1153,6 +1153,87 @@
   width: 100%;
 }
 
+/* Level intro card + countdown --------------------------------------------- */
+
+.game-intro__card {
+  width: min(100%, 420px);
+  animation: game-intro-enter var(--duration-card) var(--ease-screen) both;
+}
+
+.game-intro__objective {
+  margin-top: var(--space-3);
+  color: var(--text);
+  font-size: var(--text-body);
+}
+
+.game-intro__objective-label {
+  color: var(--lime);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  letter-spacing: var(--tracking-label);
+}
+
+.game-intro__tips {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--text-small);
+  text-align: left;
+  list-style: none;
+}
+
+.game-intro__tips li::before {
+  margin-right: var(--space-1);
+  color: var(--cyan);
+  content: '▸';
+}
+
+.game-intro__count {
+  margin-top: var(--space-3);
+  color: var(--white-hot);
+  font-family: var(--font-mono);
+  font-size: clamp(72px, 14vw, 112px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: var(--leading-display);
+  text-shadow: var(--glow-cyan);
+}
+
+.game-intro__count span {
+  display: block;
+  animation: game-intro-count 400ms var(--ease-out) both;
+}
+
+.game-intro[data-reduced-motion='true'] .game-intro__card,
+.game-intro[data-reduced-motion='true'] .game-intro__count span {
+  animation: none;
+}
+
+@keyframes game-intro-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes game-intro-count {
+  from {
+    opacity: 0.35;
+    transform: scale(1.18);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .game__footer {
   display: flex;
   flex-wrap: wrap;
@@ -1322,7 +1403,18 @@
     padding: var(--space-4);
   }
 
+  .game-intro__count {
+    font-size: clamp(64px, 22vw, 96px);
+  }
+
   .result__actions .button {
     width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-intro__card,
+  .game-intro__count span {
+    animation: none;
   }
 }
