@@ -215,6 +215,16 @@ export function GameScreen() {
                 <button className="button button--secondary" type="button" onClick={restart}>
                   重开 / RESTART
                 </button>
+                {level ? (
+                  <button
+                    className="button button--secondary"
+                    type="button"
+                    data-testid="game-chapters-button"
+                    onClick={() => navigate('campaign')}
+                  >
+                    返回章节 / CHAPTERS
+                  </button>
+                ) : null}
                 <button
                   className="button button--secondary"
                   type="button"
