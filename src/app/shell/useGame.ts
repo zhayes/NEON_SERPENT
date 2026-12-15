@@ -291,6 +291,9 @@ export function useGame({
         baseScore: snapshot.stats.baseScore,
         comboScore: snapshot.stats.comboScore,
         damagePenalty: snapshot.stats.damagePenalty,
+        goldenFoods: snapshot.stats.goldenFoodsEaten,
+        deaths: snapshot.stats.deaths,
+        longestSnake: snapshot.snake.cells.length,
       });
     };
 

@@ -4,19 +4,15 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { EndlessRunSummary, FinishedRunStats } from '@/app/game/types';
-import {
-  EMPTY_CAMPAIGN_PROGRESS,
-  levelProgress,
-  type CampaignProgress,
-} from '../campaign/campaign-catalog';
+import { campaignProgressFromSave, getMetaStore } from '@/state/meta-store';
+import { levelProgress, type CampaignProgress } from '../campaign/campaign-catalog';
 import { buildCampaignRunResult, type CampaignRunResult } from '../campaign/result-summary';
+import { useMetaStore } from '../state/use-meta-store';
 import { requireLevel } from '@/game/levels/registry';
-import type { StarCount } from '@/game/systems/star-rating';
 import { NeonBackdrop } from './NeonBackdrop';
 import './app-shell.css';
 
@@ -29,7 +25,7 @@ interface ScreenNavigation {
   readonly lastResult: EndlessRunSummary | null;
   readonly lastCampaignResult: CampaignRunResult | null;
   readonly bestScore: number;
-  /** Shared campaign source for the map, result screen and future save v1. */
+  /** Persisted save projected for the map and result screen. */
   readonly campaignProgress: CampaignProgress;
   /** Set only when the campaign explicitly launches a level; endless runs use null. */
   readonly selectedLevelId: string | null;
@@ -76,13 +72,15 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
   const [screen, setScreen] = useState<ScreenId>(initialScreen);
   const [lastResult, setLastResult] = useState<EndlessRunSummary | null>(null);
   const [lastCampaignResult, setLastCampaignResult] = useState<CampaignRunResult | null>(null);
-  const [bestScore, setBestScore] = useState(0);
-  const [campaignProgress, setCampaignProgress] =
-    useState<CampaignProgress>(EMPTY_CAMPAIGN_PROGRESS);
   const [selectedLevelId, setSelectedLevelId] = useState<string | null>(null);
   const [systemReducedMotion, setSystemReducedMotion] = useState(readSystemReducedMotion);
-  const [reducedMotionOverride, setReducedMotionOverrideState] = useState(false);
-  const bestScoreRef = useRef(0);
+  const meta = useMetaStore();
+  const campaignProgress: CampaignProgress = useMemo(
+    () => campaignProgressFromSave(meta.save),
+    [meta.save],
+  );
+  const bestScore = meta.save.stats.endlessBest;
+  const reducedMotionOverride = meta.save.settings.reducedMotion;
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -112,25 +110,40 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
   }, []);
 
   const setReducedMotionOverride = useCallback((reduced: boolean) => {
-    setReducedMotionOverrideState(reduced);
+    getMetaStore().updateSettings({ reducedMotion: reduced });
   }, []);
 
   const finishRun = useCallback(
     (stats: FinishedRunStats) => {
+      const store = getMetaStore();
+      const saved = store.getState().save;
+
       if (selectedLevelId) {
         const level = requireLevel(selectedLevelId);
-        const previous = levelProgress(campaignProgress, level.id);
+        const previous = levelProgress(campaignProgressFromSave(saved), level.id);
         const result = buildCampaignRunResult(level, stats, previous.bestScore);
+        const completed = result.outcome === 'complete';
 
-        if (result.outcome === 'complete') {
-          setCampaignProgress({
-            ...campaignProgress,
-            [level.id]: {
-              stars: Math.max(previous.stars, result.stars) as StarCount,
-              bestScore: Math.max(previous.bestScore, result.breakdown.total),
-            },
+        if (completed) {
+          store.recordLevelResult({
+            levelId: level.id,
+            stars: result.stars,
+            bestScore: result.breakdown.total,
+            bestTimeSec: result.elapsedSec,
+            flawless: stats.damageTaken === 0,
           });
         }
+
+        store.recordRun({
+          mode: 'campaign',
+          score: stats.score,
+          foodsEaten: stats.foodsEaten,
+          goldenFoods: stats.goldenFoods,
+          maxCombo: stats.maxCombo,
+          elapsedSec: stats.elapsedSec,
+          deaths: stats.deaths,
+          longestSnake: stats.longestSnake,
+        });
 
         setLastResult(null);
         setLastCampaignResult(result);
@@ -139,16 +152,25 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
       }
 
       const score = Math.max(0, Math.floor(stats.score));
-      const previousBest = bestScoreRef.current;
+      const previousBest = saved.stats.endlessBest;
       const best = Math.max(previousBest, score);
 
-      bestScoreRef.current = best;
-      setBestScore(best);
+      store.recordRun({
+        mode: 'endless',
+        score,
+        foodsEaten: stats.foodsEaten,
+        goldenFoods: stats.goldenFoods,
+        maxCombo: stats.maxCombo,
+        elapsedSec: stats.elapsedSec,
+        deaths: stats.deaths,
+        longestSnake: stats.longestSnake,
+      });
+
       setLastResult({ ...stats, score, best, isNewBest: score > previousBest });
       setLastCampaignResult(null);
       setScreen('result');
     },
-    [campaignProgress, selectedLevelId],
+    [selectedLevelId],
   );
 
   const reducedMotion = systemReducedMotion || reducedMotionOverride;

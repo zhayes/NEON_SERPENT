@@ -3,8 +3,9 @@
  * shared registry; this module only adds presentation metadata (chapter titles)
  * and the unlock projection the screen renders.
  *
- * Progress is injected by the caller. Until save v1 lands the screen passes an
- * empty snapshot, which keeps 1-1 playable and every later node locked.
+ * Progress is injected by the caller. With save v1, AppShell projects the
+ * persisted level map into this read-only view model; the catalog never reads
+ * storage itself.
  */
 import { campaignLevels } from '@/game/levels/definitions';
 import { levelRegistry } from '@/game/levels/registry';

@@ -1,6 +1,6 @@
 # 09 进度、解锁与存档
 
-> 状态：已定稿 ｜ 最后更新：2026-12-11
+> 状态：已定稿 ｜ 最后更新：2026-12-15
 > 所有数据仅保存在本地浏览器；没有账号、没有云同步、没有遥测。
 
 ## 1. 进度结构
@@ -294,6 +294,20 @@ const migrations: Record<number, (old: unknown) => unknown> = {
 - `localStorage` 不可用（隐私模式/配额满）时：切换为内存存储，运行不受影响，设置页提示“本次进度不会保存”。
 - 写入失败：保留上一次成功的内存快照，下次重试；不弹阻塞对话框。
 - 存档大小超过 256KB：清理 30 天前的每日记录；仍超限则只保留必要字段。
+
+### 8.4 实现落点（M2 存档 v1）
+
+| 文件 | 职责 |
+| --- | --- |
+| `src/state/save-schema.ts` | `SaveV1Schema`、字段默认值/越界修正、三个 storage key 与 500ms 常量 |
+| `src/state/migrations.ts` | `migrations[from]` 逐版本执行；v0→v1 骨架；缺步/跳版直接抛 `MissingMigrationError` |
+| `src/state/persistence.ts` | 读取、`.corrupt` / `.future` 备份、防抖写入、hidden/beforeunload flush、内存降级 |
+| `src/state/meta-store.ts` | 面向 React 的框架无关元状态：设置、关卡进度、统计；`campaignProgressFromSave` 投影 |
+
+- 键名固定为 `neon-snake.save.v1`、`neon-snake.save.corrupt`、`neon-snake.save.future`。
+- 读档损坏时先备份原始串，再在内存中使用默认档；不自动覆盖原始键（未来版本尤其禁止覆盖）。
+- `src/game/**` 不得 import `src/state/**`；该边界由 `tests/unit/state/boundaries.test.ts` 静态扫描。
+- 防抖边界、损坏回退、v0 迁移与写入-读取往返见 `tests/unit/state/`。
 
 ## 9. 导入 / 导出（P2）
 

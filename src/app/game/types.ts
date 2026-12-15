@@ -22,6 +22,10 @@ export interface FinishedRunStats extends EndlessRunStats {
   readonly baseScore: number;
   readonly comboScore: number;
   readonly damagePenalty: number;
+  /** Optional meta-stat fields; older callers can omit them. */
+  readonly goldenFoods?: number;
+  readonly deaths?: number;
+  readonly longestSnake?: number;
 }
 
 export interface EndlessRunSummary extends EndlessRunStats {
