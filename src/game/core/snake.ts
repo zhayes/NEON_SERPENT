@@ -1,5 +1,13 @@
 import { collidesWithSelf, type CollisionKind } from './collision';
-import { addCell, directionVector, isInside, isOpposite, manhattan, sameCell } from './grid';
+import {
+  addCell,
+  directionVector,
+  isInside,
+  isOpposite,
+  manhattan,
+  sameCell,
+  wrapCell,
+} from './grid';
 import type { BoardSize, Direction, Snake, Vec } from './types';
 
 export interface SnakeStepOutcome {
@@ -56,19 +64,22 @@ export function advanceSnake(
   snake: Snake,
   requestedDirection: Direction,
   board: BoardSize,
+  wrap = false,
 ): SnakeStepOutcome {
   const direction = resolveDirection(snake, requestedDirection);
-  const head = nextHead(snake, direction);
+  const rawHead = nextHead(snake, direction);
   const willGrow = snake.growth > 0;
 
-  if (!isInside(board, head)) {
+  if (!isInside(board, rawHead) && !wrap) {
     return {
       snake: { ...snake, direction, alive: false },
-      head,
+      head: rawHead,
       grew: false,
       collision: 'wall',
     };
   }
+
+  const head = wrap ? wrapCell(board, rawHead) : rawHead;
 
   if (collidesWithSelf(snake.cells, head, willGrow)) {
     return {
@@ -97,8 +108,13 @@ export function advanceSnake(
 }
 
 /** Convenience wrapper matching the docs' `stepSnake(snake, dir, board)` shape. */
-export function stepSnake(snake: Snake, requestedDirection: Direction, board: BoardSize): Snake {
-  return advanceSnake(snake, requestedDirection, board).snake;
+export function stepSnake(
+  snake: Snake,
+  requestedDirection: Direction,
+  board: BoardSize,
+  wrap = false,
+): Snake {
+  return advanceSnake(snake, requestedDirection, board, wrap).snake;
 }
 
 export function isOccupied(cells: readonly Vec[], cell: Vec): boolean {

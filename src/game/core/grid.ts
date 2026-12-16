@@ -10,6 +10,19 @@ export function isInside(board: BoardSize, cell: Vec): boolean {
   return cell.x >= 0 && cell.x < board.cols && cell.y >= 0 && cell.y < board.rows;
 }
 
+/** Positive modulo; maps an off-board step onto the opposite edge (docs/03 §1). */
+function wrapAxis(value: number, size: number): number {
+  return ((value % size) + size) % size;
+}
+
+/**
+ * The `wrap` modifier only relocates the head. Bodies remain a normal history
+ * of cells, so this helper is deliberately independent from tail handling.
+ */
+export function wrapCell(board: BoardSize, cell: Vec): Vec {
+  return { x: wrapAxis(cell.x, board.cols), y: wrapAxis(cell.y, board.rows) };
+}
+
 export function manhattan(a: Vec, b: Vec): number {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }

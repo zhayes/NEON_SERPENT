@@ -143,6 +143,8 @@ interface RadiationDef {
 | `time-rift` | 每 10s 切换 5s 0.6× / 5s 1.4× | HUD “SLOW / HASTE” + 背景色调 |
 | `mirrorControls` | 左右输入互换（每日挑战） | HUD 显示镜像图标 |
 
+**M3 已接入 `wrap` / `darkness`**：两者声明在 `LevelDef.modifiers`（`wrap` / `darkness` 布尔字段为兼容别名），由 `resolveLevelModifiers()` 折叠后进入 `GameState.modifiers` 与 `GameSnapshot.modifiers`。`wrap` 在引擎移动阶段把越界头坐标映射到对边（`src/game/core/grid.ts` 的 `wrapCell`），随后照常执行自身、传送门、墙与危险物判定；只有头环绕，身体不取模。`darkness` 不改变逻辑，只让渲染器（`src/game/render/renderer.ts`）绘制半径 `DARKNESS_RADIUS_CELLS = 4` 的可见圆与黑色遮罩，`DARKNESS_ALPHA = 0.94`、`DARKNESS_EDGE_FEATHER_CELLS = 1.1` 统一放在 `config.ts`。
+
 ### 2.11 M3 实现状态（障碍分项）
 
 - 代码：`src/game/systems/hazard-system.ts`（纯 TS，无 DOM/React/时钟）；引擎在 `src/game/core/engine.ts` 的 tick 中按“移动墙 → 蛇移动/碰撞 → 传送门 → 危险物 → 食物”顺序结算。
@@ -154,6 +156,14 @@ interface RadiationDef {
 - 渲染：`src/game/render/renderer.ts` 绘制墙体、虚线相位墙、地雷脉冲、激光预警细线/激活光束/冷却轨道、移动墙转向闪烁、传送带箭头与旋转传送门；没有瞬杀：激光先预警、移动墙先闪烁。
 - 测试：`tests/unit/game/hazards.test.ts` 覆盖 7 类障碍的正碰、失败路径、相位穿越、护盾吸收、爆破清除、传送门出口被占/无出口/冷却与确定性；`tests/unit/game/levels/validate.test.ts` 覆盖传送门配对与危险物校验。
 - 本分项未包含：收缩墙/辐射环（不在当前 M3 任务清单）、道具生成、第 2–3 章关卡与触控。
+
+### 2.12 M3 实现状态（修正器分项）
+
+- 数据：`src/game/levels/schema.ts` 新增 `MODIFIER_IDS = ['wrap','darkness']`、`modifierIdSchema` 与 `resolveLevelModifiers()`；`LevelDef.modifiers` 默认 `[]`，`wrap` / `darkness` 布尔别名保留。未知修正器 id 在 parse 期被 Zod 拒绝。
+- 运行时：`GameState.modifiers` / `GameSnapshot.modifiers` 暴露生效列表；`GameEngine.activeModifiers` 供调试/测试读取。`wrap` 的判定顺序是“越界取模 → 自身 → 传送门 → 墙/危险物”，所以传送门落点与墙碰撞仍走原矩阵。
+- 校验：`validateLevel()` 用解析后的修正器判断 BFS 是否允许跨边界，`modifiers: ['wrap']` 与 `wrap: true` 等价。
+- 渲染：`wrap` 关卡边界改为流动虚线光带；蛇头跨边界或传送时关闭插值，避免跨屏拖影。`darkness` 用 even-odd 遮罩挖出半径 4 格圆，并叠加羽化渐变与蛇头光圈。
+- 测试：`tests/unit/game/modifiers.test.ts` 覆盖四方向环绕、身体不环绕、封闭边界、环绕落点为墙、环绕落点为传送门、环绕自撞、纯函数 `advanceSnake(..., wrap)`、校验器跨边界可达性、darkness 开关/别名、快照确定性与非法 modifier 拒绝。
 
 ## 3. 敌人
 

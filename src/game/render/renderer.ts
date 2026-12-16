@@ -1,3 +1,4 @@
+import { DARKNESS_ALPHA, DARKNESS_EDGE_FEATHER_CELLS, DARKNESS_RADIUS_CELLS } from '../core/config';
 import type {
   BoardSize,
   Food,
@@ -65,6 +66,10 @@ function clamp01(value: number): number {
 
 function lerp(from: number, to: number, alpha: number): number {
   return from + (to - from) * alpha;
+}
+
+function isJump(previous: Vec, current: Vec): boolean {
+  return Math.abs(previous.x - current.x) > 1 || Math.abs(previous.y - current.y) > 1;
 }
 
 function roundedRect(
@@ -204,7 +209,13 @@ export class GameRenderer {
 
     this.drawSnake(clamp01(alpha), metrics);
     this.drawParticles(metrics);
-    this.drawBorder(metrics);
+    this.drawBorder(metrics, snapshot.timeSec);
+
+    // Darkness is a presentation-only modifier: gameplay still simulates the
+    // whole board, the renderer just masks everything outside the head radius.
+    if (snapshot.modifiers.includes('darkness')) {
+      this.drawDarkness(metrics);
+    }
   }
 
   private metricsFor(board: BoardSize): BoardMetrics {
@@ -249,22 +260,83 @@ export class GameRenderer {
     context.restore();
   }
 
-  private drawBorder(metrics: BoardMetrics): void {
+  private drawBorder(metrics: BoardMetrics, timeSec: number): void {
     const context = this.context;
     const cell = metrics.cell;
+    const wrap = this.currentSnapshot?.modifiers.includes('wrap') ?? false;
 
     context.save();
-    context.strokeStyle = this.palette.border;
-    context.globalAlpha = 0.85;
     context.lineWidth = Math.max(1, cell * 0.05);
     context.shadowColor = this.palette.snakeHead;
     context.shadowBlur = cell * 0.7;
+
+    if (wrap) {
+      // docs/06 §2.10: flowing light band marks an open, crossable boundary.
+      context.strokeStyle = this.palette.snakeHead;
+      context.globalAlpha = 0.8;
+      context.setLineDash([cell * 0.55, cell * 0.35]);
+      context.lineDashOffset = -((timeSec * cell * 0.8) % (cell * 0.9));
+    } else {
+      context.strokeStyle = this.palette.border;
+      context.globalAlpha = 0.85;
+    }
+
     context.strokeRect(
       metrics.offsetX + 0.5,
       metrics.offsetY + 0.5,
       cell * (this.currentSnapshot?.board.cols ?? 0) - 1,
       cell * (this.currentSnapshot?.board.rows ?? 0) - 1,
     );
+    context.restore();
+  }
+
+  private drawDarkness(metrics: BoardMetrics): void {
+    const snapshot = this.currentSnapshot;
+    const head = snapshot?.snake.cells[0];
+
+    if (!snapshot || !head) {
+      return;
+    }
+
+    const context = this.context;
+    const cell = metrics.cell;
+    const centerX = metrics.offsetX + (head.x + 0.5) * cell;
+    const centerY = metrics.offsetY + (head.y + 0.5) * cell;
+    const radius = DARKNESS_RADIUS_CELLS * cell;
+    const feather = Math.min(radius * 0.6, DARKNESS_EDGE_FEATHER_CELLS * cell);
+
+    context.save();
+
+    // Punch a hole in a black board-wide mask so only the head radius is lit.
+    context.beginPath();
+    context.rect(0, 0, this.width, this.height);
+    context.moveTo(centerX + radius, centerY);
+    context.arc(centerX, centerY, radius, 0, TAU);
+    context.fillStyle = `rgba(2, 4, 12, ${DARKNESS_ALPHA})`;
+    context.fill('evenodd');
+
+    // Feather the edge so the cutoff feels like a light falloff, not a cutout.
+    const gradient = context.createRadialGradient(
+      centerX,
+      centerY,
+      Math.max(0, radius - feather),
+      centerX,
+      centerY,
+      radius,
+    );
+    gradient.addColorStop(0, 'rgba(2, 4, 12, 0)');
+    gradient.addColorStop(1, `rgba(2, 4, 12, ${DARKNESS_ALPHA})`);
+    context.fillStyle = gradient;
+    context.beginPath();
+    context.arc(centerX, centerY, radius, 0, TAU);
+    context.fill();
+
+    context.globalAlpha = 0.34;
+    context.strokeStyle = this.palette.snakeHead;
+    context.lineWidth = Math.max(1, cell * 0.06);
+    context.beginPath();
+    context.arc(centerX, centerY, radius, 0, TAU);
+    context.stroke();
     context.restore();
   }
 
@@ -286,8 +358,11 @@ export class GameRenderer {
       }
 
       const previous = this.previousCells[index] ?? current;
-      const x = metrics.offsetX + (lerp(previous.x, current.x, alpha) + 0.5) * metrics.cell;
-      const y = metrics.offsetY + (lerp(previous.y, current.y, alpha) + 0.5) * metrics.cell;
+      // Wrapping (or a portal jump) produces a >1-cell delta; interpolating it
+      // would smear the snake across the board, so snap to the new cell.
+      const stepAlpha = isJump(previous, current) ? 1 : alpha;
+      const x = metrics.offsetX + (lerp(previous.x, current.x, stepAlpha) + 0.5) * metrics.cell;
+      const y = metrics.offsetY + (lerp(previous.y, current.y, stepAlpha) + 0.5) * metrics.cell;
       const size = metrics.cell * (index === 0 ? 0.82 : 0.78);
       const radius = size * 0.26;
 
@@ -323,8 +398,9 @@ export class GameRenderer {
     }
 
     const previous = this.previousCells[0] ?? current;
-    const x = metrics.offsetX + (lerp(previous.x, current.x, alpha) + 0.5) * metrics.cell;
-    const y = metrics.offsetY + (lerp(previous.y, current.y, alpha) + 0.5) * metrics.cell;
+    const stepAlpha = isJump(previous, current) ? 1 : alpha;
+    const x = metrics.offsetX + (lerp(previous.x, current.x, stepAlpha) + 0.5) * metrics.cell;
+    const y = metrics.offsetY + (lerp(previous.y, current.y, stepAlpha) + 0.5) * metrics.cell;
     const direction = this.currentSnapshot?.snake.direction ?? 'right';
     const forwardX = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;
     const forwardY = direction === 'up' ? -1 : direction === 'down' ? 1 : 0;

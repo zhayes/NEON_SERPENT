@@ -22,7 +22,7 @@ import {
   parseLevel,
   type ParsedLevel,
 } from './parse';
-import type { LevelDef } from './schema';
+import { resolveLevelModifiers, type LevelDef } from './schema';
 
 export type LevelValidationCode =
   | 'map-invalid'
@@ -654,7 +654,9 @@ export function validateLevel(level: LevelDef): LevelValidationIssue[] {
   }
 
   return [
-    ...validateParsedLevel(level.id, parsed, { wrap: level.wrap }),
+    ...validateParsedLevel(level.id, parsed, {
+      wrap: resolveLevelModifiers(level).includes('wrap'),
+    }),
     ...validateHazards(level, parsed),
     ...validateObjectiveRules(level),
   ];

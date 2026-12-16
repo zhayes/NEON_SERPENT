@@ -26,7 +26,7 @@ import {
   SHIELD_DURATION_SEC,
 } from './config';
 import { collidesWithSelf } from './collision';
-import { addCell, isInside, sameCell } from './grid';
+import { addCell, isInside, sameCell, wrapCell } from './grid';
 import { InputBuffer } from './input-buffer';
 import { createRng, type Rng } from './rng';
 import { createSnake, findRespawnHead, nextHead, resolveDirection } from './snake';
@@ -74,7 +74,12 @@ import {
   type HazardRemoval,
 } from '../systems/hazard-system';
 import { parseLevel } from '../levels/parse';
-import type { LevelDef, Objective } from '../levels/schema';
+import {
+  resolveLevelModifiers,
+  type LevelDef,
+  type ModifierId,
+  type Objective,
+} from '../levels/schema';
 
 export interface GameEngineOptions {
   readonly mode?: GameMode;
@@ -118,6 +123,8 @@ export class GameEngine {
   private readonly goldenAtStart: boolean;
   private readonly objectiveConfig: ObjectiveConfig | null;
   private readonly hazardTemplate: HazardState;
+  private readonly modifiers: readonly ModifierId[];
+  private readonly wrapEnabled: boolean;
   private seed: string;
   private rng: Rng;
   private input = new InputBuffer(INPUT_BUFFER_SIZE);
@@ -150,6 +157,8 @@ export class GameEngine {
     this.speedRampPerFood = level?.speed.rampPerFood ?? 0;
     this.speedCap = level?.speed.cap ?? MAX_SPEED_TPS;
     this.goldenAtStart = level?.food.goldenAtStart ?? false;
+    this.modifiers = level ? resolveLevelModifiers(level) : [];
+    this.wrapEnabled = this.modifiers.includes('wrap');
 
     if (level) {
       const parsed = parseLevel(level.ascii);
@@ -180,6 +189,10 @@ export class GameEngine {
 
   get pendingInputs(): readonly Direction[] {
     return this.input.pending;
+  }
+
+  get activeModifiers(): readonly ModifierId[] {
+    return this.modifiers;
   }
 
   start(): boolean {
@@ -293,9 +306,16 @@ export class GameEngine {
     let head = nextHead(snake, direction);
 
     if (!isInside(this.board, head)) {
-      this.applyDamage('wall');
-      this.finishTick();
-      return true;
+      if (!this.wrapEnabled) {
+        this.applyDamage('wall');
+        this.finishTick();
+        return true;
+      }
+
+      // Boundary first, then portals (docs/03 §2.1): a wrapped head that lands
+      // on a portal endpoint teleports in the same tick, and the destination
+      // still goes through the wall/self/hazard checks below.
+      head = wrapCell(this.board, head);
     }
 
     if (collidesWithSelf(snake.cells, head, snake.growth > 0)) {
@@ -409,6 +429,7 @@ export class GameEngine {
       },
       effects: { ...this.current.effects },
       hazards: cloneHazardState(this.current.hazards),
+      modifiers: [...this.modifiers],
       rng: this.rng.snapshot(),
     };
   }
@@ -513,6 +534,7 @@ export class GameEngine {
       respawn: null,
       effects: { phaseUntilSec: 0, shieldUntilSec: 0 },
       hazards: cloneHazardState(this.hazardTemplate),
+      modifiers: this.modifiers,
       rng: this.rng.snapshot(),
       events: [],
     };

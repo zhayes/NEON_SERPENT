@@ -45,6 +45,11 @@ export const PHASE_DURATION_SEC = 5.0;
 export const SHIELD_DURATION_SEC = 45.0;
 export const BLAST_RADIUS = 3;
 
+/** docs/06 §2.10: darkness reveals only a 4-cell radius around the head. */
+export const DARKNESS_RADIUS_CELLS = 4;
+export const DARKNESS_ALPHA = 0.94;
+export const DARKNESS_EDGE_FEATHER_CELLS = 1.1;
+
 /** docs/06 §6.1/8: fair spawn + same-screen caps. */
 export const HAZARD_MIN_SPAWN_DISTANCE = 3;
 export const HAZARD_FRONT_CLEARANCE = 2;

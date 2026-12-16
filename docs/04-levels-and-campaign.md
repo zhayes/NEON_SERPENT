@@ -265,7 +265,9 @@ interface LevelDef {
   availablePowerUps: PowerUpId[] | 'none' | 'all'; // 默认 'none'
   powerUpSpawn?: { minSec: number; maxSec: number };
   hazards?: HazardDef[];      // 激光 / 移动墙 / 可选地雷；默认 []
-  wrap?: boolean;             // 默认 false；显式声明边界环绕（玩法在 M3 接入）
+  modifiers?: ModifierId[];   // 关卡级修正器；默认 []（wrap / darkness）
+  wrap?: boolean;             // 兼容别名，等价于 modifiers: ['wrap']
+  darkness?: boolean;         // 兼容别名，等价于 modifiers: ['darkness']
   seed?: string;              // 不填则用 id 的 hash
 }
 
@@ -279,8 +281,10 @@ type Objective =
 
 - `spawn` 不再单独声明：ASCII 中的 `P` 是出生点的唯一来源，解析器固定返回 `{ x, y, dir: 'right' }`。这样地图与出生点不会出现两份不一致的数据。
 - `ascii` 可传多行字符串或行数组；schema 会统一为行数组。地图尺寸由行数与行宽声明，解析器/校验器拒绝非矩形与 4×4..64×64 之外的尺寸。
-- 棋盘边界默认由引擎封闭（边界外 = 墙）；只有 `wrap: true` 时才允许蛇头跨越边界，因此开放边界必须在 `LevelDef` 上显式声明。
-- `hazards` 已进入 M3 schema：`hazardDefSchema` 支持 `mine` / `laser` / `moving-block`；静态墙、相位墙、传送带、传送门与固定地雷仍由 ASCII 表达。`enemies` / `boss` / `modifiers` / `tutorial` 仍未进入 schema；`wrap` 目前只是供校验器使用的显式声明，完整修正器玩法在 M3 后续分项接入。
+- 棋盘边界默认由引擎封闭（边界外 = 墙）；`modifiers` 含 `wrap`（或兼容别名 `wrap: true`）时才允许蛇头跨越边界。修正器由 `resolveLevelModifiers()` 统一折叠为规范顺序，引擎、校验器与渲染器读同一份结果。
+- `wrap` 只移动蛇头：从 `x = cols - 1` 向右移动会进入 `x = 0`，纵向同理；身体保持普通历史路径，不整体取模。结算顺序为“边界环绕 → 自身 → 传送门 → 墙/危险物”，因此环绕落点上的墙仍会造成伤害，落点若是传送门端点则在同 tick 传送。
+- `darkness` 是表现层修正器：引擎仍模拟整张棋盘（碰撞、食物、确定性不变），渲染器只显示蛇头半径 4 格，并在快照 `modifiers` 中读取开关。`docs/03` 的 `DARKNESS_RADIUS_CELLS` 是唯一调参来源。
+- `hazards` 已进入 M3 schema：`hazardDefSchema` 支持 `mine` / `laser` / `moving-block`；静态墙、相位墙、传送带、传送门与固定地雷仍由 ASCII 表达。`enemies` / `boss` / `tutorial` 仍未进入 schema；`modifiers` 当前支持 `wrap` / `darkness`，未知 id 由 Zod 拒绝。
 - 关卡开场卡只读同一份 `LevelDef`：编号、名称来自关卡数据，目标文案由 `objectives` 的类型与 target 生成（`src/app/campaign/objective-text.ts`），不在界面里复制关卡字符串。3-2-1 倒计时由 rAF delta 累加驱动；结束前引擎保持 `intro` 不 `start()`，倒计时期间忽略操作，Esc 取消并返回章节页。
 
 ### 11.2 ASCII 地图字符
@@ -363,7 +367,7 @@ M2 已实现（第 1 章关卡必须全部通过）：
 2. `ascii` 非空、矩形、尺寸在 4×4..64×64 内；地图尺寸以行数与行宽声明，不等宽直接报错，不自动补齐。
 3. 恰好一个 `P`；出生点及向左自动补的 3 格身体在界内，且不落在静态墙/相位墙内。
 4. 普通食物、金色果实、地雷、传送带、传送门、静态墙、相位墙两两不重叠；同格实体报错。
-5. 从出生点以静态墙做 BFS，所有显式放置的普通食物/金色果实必须可达；`wrap: true` 时 BFS 允许跨边界，否则边界按实体墙处理（引擎保证封闭）。
+5. 从出生点以静态墙做 BFS，所有显式放置的普通食物/金色果实必须可达；`modifiers` 含 `wrap`（或 `wrap: true` 别名）时 BFS 允许跨边界，否则边界按实体墙处理（引擎保证封闭）。
 6. 生存目标必须同时声明 `timeLimitSec`；同时声明 `timeLimitSec` 与 `parTimeSec` 时，后者必须更小。
 7. schema 已覆盖：目标类型合法且 `target > 0`、普通食物常驻数 ≥ 1、道具 id 在白名单内、`parTimeSec ≥ 30`。
 

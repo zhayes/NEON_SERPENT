@@ -1,5 +1,5 @@
 import type { RngSnapshot } from './rng';
-import type { ObjectiveType } from '../levels/schema';
+import type { ModifierId, ObjectiveType } from '../levels/schema';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -171,6 +171,8 @@ export interface GameState {
   respawn: RespawnState | null;
   effects: EffectState;
   hazards: HazardState;
+  /** Active level-wide modifiers, resolved from `LevelDef.modifiers`. */
+  modifiers: readonly ModifierId[];
   rng: RngSnapshot;
   events: GameEvent[];
 }
@@ -240,6 +242,7 @@ export interface GameSnapshot {
   readonly objective: Readonly<ObjectiveState>;
   readonly effects: Readonly<EffectState>;
   readonly hazards: Readonly<HazardSnapshot>;
+  readonly modifiers: readonly ModifierId[];
   readonly rng: RngSnapshot;
 }
 

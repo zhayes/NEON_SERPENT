@@ -14,7 +14,8 @@
 | 边界 | 默认实心墙；`wrap` 修正的关卡从对边出现 |
 
 - 棋盘边界不绘制成厚墙，而是画一层向内发光的边框；碰撞仍按“边界外 = 墙”处理。
-- `wrap` 只对蛇头生效：头从 `x = cols - 1` 向右移动到 `x = 0`；身体不环绕。
+- `wrap` 只对蛇头生效：头从 `x = cols - 1` 向右移动到 `x = 0`；身体不环绕。越界取模后仍先判自身、再结算传送门与墙/危险物，因此环绕落点上的实体照常生效。
+- `darkness` 只限制渲染可见范围（蛇头半径 4 格），不改变逻辑、碰撞或随机序列。
 - 关卡可以在棋盘内放置静态墙、传送门、传送带、激光等，详见 [06](./06-hazards-enemies-boss.md)。
 
 ## 2. 蛇的表示与移动
@@ -298,6 +299,9 @@ stateDiagram-v2
 | `SURGE_FACTOR` | 1.4 | 加速倍率 |
 | `MAGNET_RADIUS_CELLS` | 4 | 磁铁半径 |
 | `BLAST_RADIUS_CELLS` | 3 | 爆破半径 |
+| `DARKNESS_RADIUS_CELLS` | 4 | 暗区可见半径（docs/06 §2.10） |
+| `DARKNESS_ALPHA` | 0.94 | 暗区遮罩不透明度 |
+| `DARKNESS_EDGE_FEATHER_CELLS` | 1.1 | 暗区光圈羽化格数 |
 | `TRIM_AMOUNT` | 4 | 剪短格数 |
 | `ENDLESS_SPEED_STEP` | 0.15 / 5 food | 无尽加速 |
 | `ENDLESS_SPEED_CAP` | 14 | 无尽速度上限 |

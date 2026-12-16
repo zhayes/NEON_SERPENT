@@ -119,6 +119,17 @@ export type LaserHazardDef = z.infer<typeof laserHazardSchema>;
 export type MovingBlockHazardDef = z.infer<typeof movingBlockHazardSchema>;
 
 /**
+ * Level-wide, non-entity rules (docs/06 §2.10). `wrap` opens the board edge;
+ * `darkness` limits rendered visibility around the head. Every modifier is
+ * pure level data so a level can opt in without a mode-specific code branch.
+ */
+export const MODIFIER_IDS = ['wrap', 'darkness'] as const;
+
+export type ModifierId = (typeof MODIFIER_IDS)[number];
+
+export const modifierIdSchema = z.enum(MODIFIER_IDS);
+
+/**
  * ASCII maps may be authored either as a multiline string or as an array of
  * rows. The schema normalises both forms to `string[]` so parsing and level
  * comparison only ever deal with one representation.
@@ -162,16 +173,49 @@ export const levelDefSchema = z.object({
   /** Dynamic hazards (lasers, moving walls, optionally fixed mines). */
   hazards: z.array(hazardDefSchema).default([]),
   /**
-   * Explicit opt-in to boundary wrapping. The board edge is otherwise a solid
-   * wall; M3 owns the gameplay modifier, but levels declare the intent now so
-   * validation can reason about reachability and closed borders.
+   * Canonical level-modifier list. Unknown ids are rejected so a typo cannot
+   * silently disable a mechanic. Aliases below are kept for level authors and
+   * older definitions; `resolveLevelModifiers` folds them into this list.
+   */
+  modifiers: z.array(modifierIdSchema).default([]),
+  /**
+   * Explicit opt-in to boundary wrapping. Kept as a readable alias for
+   * `modifiers: ['wrap']`; the board edge is otherwise a solid wall.
    */
   wrap: z.boolean().default(false),
+  /** Alias for `modifiers: ['darkness']`; limits rendered visibility. */
+  darkness: z.boolean().default(false),
   seed: z.string().min(1).optional(),
 });
 
 export type LevelDef = z.infer<typeof levelDefSchema>;
 export type LevelDefInput = z.input<typeof levelDefSchema>;
+
+/**
+ * Fold the canonical modifier array and the two boolean aliases into one
+ * deterministic list. Keeping this in the schema layer means the engine,
+ * validator and renderer all observe the same active rules.
+ */
+export interface ModifierConfig {
+  readonly modifiers?: readonly ModifierId[];
+  readonly wrap?: boolean;
+  readonly darkness?: boolean;
+}
+
+export function resolveLevelModifiers(level: ModifierConfig): ModifierId[] {
+  const active = new Set<ModifierId>(level.modifiers ?? []);
+
+  if (level.wrap) {
+    active.add('wrap');
+  }
+
+  if (level.darkness) {
+    active.add('darkness');
+  }
+
+  // Canonical order keeps snapshots and tests stable regardless of authoring order.
+  return MODIFIER_IDS.filter((id) => active.has(id));
+}
 
 /** PascalCase alias kept alongside the camelCase schema for call-site clarity. */
 export const LevelDefSchema = levelDefSchema;

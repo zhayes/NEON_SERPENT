@@ -163,6 +163,8 @@ effectiveSpeed = clamp(base + ramp + external,
 
 **M3 障碍分项实现说明**：相位/护盾的计时字段已进入 `GameState.effects`（`phaseUntilSec` / `shieldUntilSec`），由 `GameEngine.activatePhase()` / `activateShield()` 与 `hazard-system` 的 `phasePassable` 分类共同结算。相位先忽略可穿危险，护盾再吸收一次并给 `INVULN_AFTER_SHIELD_SEC` 无敌；护盾吸收不清连击。道具生成、9 种效果与 HUD 计时属于后续分项，当前不会自动掉落。
 
+**M3 修正器兼容说明**：`wrap` / `darkness` 是关卡级修正器，不改变本文件的道具生成、计时或交互矩阵；`darkness` 只限制渲染视野，`wrap` 只改变蛇头越界位移。道具与修正器组合时仍按 §5.2、§6 的优先级结算。
+
 ## 7. HUD 与反馈
 
 - 左下角横向排列当前生效道具：图标 + 剩余秒数（整数向上取整）+ 进度条。
