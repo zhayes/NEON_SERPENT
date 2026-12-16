@@ -5,12 +5,15 @@
  * query-flag path stays read-only for manual debugging.
  */
 import type { DamageCause, GameSnapshot } from '@/game/core/types';
+import type { PowerUpId } from '@/game/levels/schema';
 
 export interface NeonDebugBridge {
   readonly debug: {
     snapshot(): GameSnapshot;
     completeLevel(): void;
     damage(cause?: DamageCause): void;
+    grantPowerUp(id: PowerUpId): void;
+    spawnPowerUp(id?: PowerUpId): boolean;
   };
 }
 

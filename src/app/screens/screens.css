@@ -1081,6 +1081,86 @@
   transition: width 100ms linear;
 }
 
+.hud__shield {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 2px;
+  color: var(--white-hot);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 8px rgb(var(--cyan-rgb) / 45%);
+}
+
+.hud__powerups {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.hud__powerup {
+  position: relative;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 106px;
+  padding: 4px 8px 8px;
+  overflow: hidden;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: var(--bg-deep);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.hud__powerup[data-ending='true'] {
+  animation: hud-powerup-ending 0.7s steps(2, end) infinite;
+}
+
+.hud__powerup-name {
+  color: var(--text);
+  font-size: var(--text-micro);
+  white-space: nowrap;
+}
+
+.hud__powerup-time {
+  margin-left: auto;
+  color: currentColor;
+  font-weight: 700;
+}
+
+.hud__powerup-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--bg-elevated);
+}
+
+.hud__powerup-fill {
+  display: block;
+  height: 100%;
+  transition: width 100ms linear;
+}
+
+.powerup-icon {
+  display: block;
+  flex: none;
+}
+
+@keyframes hud-powerup-ending {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .game__board {
   position: relative;
   width: min(100%, 960px, max(280px, calc((100dvh - 340px) * 4 / 3)));

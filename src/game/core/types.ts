@@ -1,5 +1,5 @@
 import type { RngSnapshot } from './rng';
-import type { ModifierId, ObjectiveType } from '../levels/schema';
+import type { ModifierId, ObjectiveType, PowerUpId } from '../levels/schema';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -25,6 +25,22 @@ export interface Food {
   readonly cell: Vec;
   readonly spawnedAtSec: number;
   readonly expiresAtSec: number | null;
+}
+
+/** A power-up token sitting on the board until picked up or expired. */
+export interface PowerUpPickup {
+  readonly id: number;
+  readonly powerUpId: PowerUpId;
+  readonly cell: Vec;
+  readonly spawnedAtSec: number;
+  readonly expiresAtSec: number;
+}
+
+/** HUD-facing view of one active timed effect (docs/05 §7). */
+export interface ActivePowerUpTimer {
+  readonly id: PowerUpId;
+  readonly remainingSec: number;
+  readonly durationSec: number;
 }
 
 export type PortalPairId = 'A' | 'B' | 'C' | 'D';
@@ -91,6 +107,10 @@ export interface HazardState {
 export interface EffectState {
   phaseUntilSec: number;
   shieldUntilSec: number;
+  surgeUntilSec: number;
+  slowUntilSec: number;
+  magnetUntilSec: number;
+  multiplierUntilSec: number;
 }
 
 export interface Snake {
@@ -162,6 +182,7 @@ export interface GameState {
   board: BoardSize;
   snake: Snake;
   foods: Food[];
+  powerUps: PowerUpPickup[];
   combo: ComboState;
   score: number;
   hearts: number;
@@ -205,6 +226,33 @@ export type GameEvent =
       readonly heartsLeft: number;
     }
   | {
+      readonly type: 'powerup:spawned';
+      readonly id: PowerUpId;
+      readonly cell: Vec;
+    }
+  | {
+      readonly type: 'powerup:collected';
+      readonly id: PowerUpId;
+      readonly cell: Vec;
+    }
+  | {
+      readonly type: 'powerup:expired';
+      readonly id: PowerUpId;
+    }
+  | {
+      readonly type: 'powerup:ended';
+      readonly id: PowerUpId;
+    }
+  | {
+      readonly type: 'powerup:blast';
+      readonly center: Vec;
+      readonly removed: number;
+    }
+  | {
+      readonly type: 'powerup:lucky';
+      readonly cells: readonly Vec[];
+    }
+  | {
       readonly type: 'combo:tier';
       readonly combo: number;
       readonly multiplier: number;
@@ -237,10 +285,12 @@ export interface GameSnapshot {
     readonly invulnUntilSec: number;
   };
   readonly foods: readonly Food[];
+  readonly powerUps: readonly PowerUpPickup[];
   readonly combo: Readonly<ComboState>;
   readonly stats: Readonly<SessionStats>;
   readonly objective: Readonly<ObjectiveState>;
   readonly effects: Readonly<EffectState>;
+  readonly activePowerUps: readonly ActivePowerUpTimer[];
   readonly hazards: Readonly<HazardSnapshot>;
   readonly modifiers: readonly ModifierId[];
   readonly rng: RngSnapshot;

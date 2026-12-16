@@ -11,6 +11,25 @@ import {
   FRAGMENT_DROP_MAX,
   GOLDEN_EVERY_FOODS,
   INPUT_BUFFER_SIZE,
+  LUCKY_FOOD_CAP,
+  LUCKY_FOOD_COUNT,
+  LUCKY_FOOD_MAX_DIST,
+  LUCKY_FOOD_MIN_DIST,
+  MAGNET_MAX_PULLS_PER_TICK,
+  MAGNET_PULL_INTERVAL_SEC,
+  MAGNET_RADIUS,
+  POWERUP_FIRST_MAX_SEC,
+  POWERUP_FIRST_MIN_SEC,
+  POWERUP_FRONT_CLEARANCE,
+  POWERUP_INTERVAL_MAX_SEC,
+  POWERUP_INTERVAL_MIN_SEC,
+  POWERUP_MAX_ON_BOARD,
+  POWERUP_MIN_DIST_HEAD,
+  POWERUP_MIN_DIST_OTHER,
+  POWERUP_SPAWN_MISS_LIMIT,
+  TRIM_MIN_LENGTH,
+  TRIM_REMOVE_CELLS,
+  TRIM_SCORE,
   INVULN_AFTER_RESPAWN_SEC,
   INVULN_AFTER_SHIELD_SEC,
   MAX_LENGTH,
@@ -26,11 +45,12 @@ import {
   SHIELD_DURATION_SEC,
 } from './config';
 import { collidesWithSelf } from './collision';
-import { addCell, isInside, sameCell, wrapCell } from './grid';
+import { addCell, isInside, manhattan, sameCell, wrapCell } from './grid';
 import { InputBuffer } from './input-buffer';
 import { createRng, type Rng } from './rng';
 import { createSnake, findRespawnHead, nextHead, resolveDirection } from './snake';
 import type {
+  ActivePowerUpTimer,
   BoardSize,
   DamageCause,
   Direction,
@@ -43,6 +63,7 @@ import type {
   GameSnapshot,
   GameState,
   HazardState,
+  PowerUpPickup,
   Vec,
 } from './types';
 import { createCombo, registerFood, resetCombo, tickCombo } from '../systems/combo-system';
@@ -69,16 +90,32 @@ import {
   conveyorAt,
   createEmptyHazardState,
   createHazardState,
+  findPortalExit,
   hazardBlockedCells,
   resolvePortalStep,
   type HazardRemoval,
 } from '../systems/hazard-system';
+import {
+  activePowerUpTimers,
+  activateTimedPowerUp,
+  createPowerUpPickup,
+  effectiveComboMultiplier,
+  effectiveSpeedTps,
+  expireTimedPowerUps,
+  findPowerUpAt,
+  isPowerUpExpired,
+  magnetStepCandidates,
+  magnetTargets,
+  pickWeightedPowerUp,
+  resolvePowerUpWhitelist,
+} from '../systems/powerup-system';
 import { parseLevel } from '../levels/parse';
 import {
   resolveLevelModifiers,
   type LevelDef,
   type ModifierId,
   type Objective,
+  type PowerUpId,
 } from '../levels/schema';
 
 export interface GameEngineOptions {
@@ -125,6 +162,11 @@ export class GameEngine {
   private readonly hazardTemplate: HazardState;
   private readonly modifiers: readonly ModifierId[];
   private readonly wrapEnabled: boolean;
+  private readonly powerUpWhitelist: readonly PowerUpId[];
+  private readonly powerUpFirstSpawnMinSec: number;
+  private readonly powerUpFirstSpawnMaxSec: number;
+  private readonly powerUpIntervalMinSec: number;
+  private readonly powerUpIntervalMaxSec: number;
   private seed: string;
   private rng: Rng;
   private input = new InputBuffer(INPUT_BUFFER_SIZE);
@@ -132,6 +174,10 @@ export class GameEngine {
   private foodId = 0;
   private pendingAppleSpawns = 0;
   private pendingGoldenSpawn = false;
+  private powerUpId = 0;
+  private nextPowerUpSpawnSec = Number.POSITIVE_INFINITY;
+  private powerUpSpawnMisses = 0;
+  private magnetNextPullSec = 0;
   private current: GameState;
 
   constructor(options: GameEngineOptions = {}) {
@@ -159,6 +205,12 @@ export class GameEngine {
     this.goldenAtStart = level?.food.goldenAtStart ?? false;
     this.modifiers = level ? resolveLevelModifiers(level) : [];
     this.wrapEnabled = this.modifiers.includes('wrap');
+    this.powerUpWhitelist = resolvePowerUpWhitelist(level?.availablePowerUps);
+    const spawnConfig = level?.powerUpSpawn;
+    this.powerUpFirstSpawnMinSec = spawnConfig?.minSec ?? POWERUP_FIRST_MIN_SEC;
+    this.powerUpFirstSpawnMaxSec = spawnConfig?.maxSec ?? POWERUP_FIRST_MAX_SEC;
+    this.powerUpIntervalMinSec = spawnConfig?.minSec ?? POWERUP_INTERVAL_MIN_SEC;
+    this.powerUpIntervalMaxSec = spawnConfig?.maxSec ?? POWERUP_INTERVAL_MAX_SEC;
 
     if (level) {
       const parsed = parseLevel(level.ascii);
@@ -195,6 +247,14 @@ export class GameEngine {
     return this.modifiers;
   }
 
+  get availablePowerUpIds(): readonly PowerUpId[] {
+    return this.powerUpWhitelist;
+  }
+
+  get activePowerUps(): readonly ActivePowerUpTimer[] {
+    return activePowerUpTimers(this.current.effects, this.current.timeSec);
+  }
+
   start(): boolean {
     if (this.current.phase !== 'intro') {
       return false;
@@ -207,6 +267,7 @@ export class GameEngine {
       this.trySpawnFood('golden');
     }
 
+    this.scheduleNextPowerUpSpawn(true);
     this.syncRng();
     return true;
   }
@@ -243,6 +304,10 @@ export class GameEngine {
     this.foodId = 0;
     this.pendingAppleSpawns = 0;
     this.pendingGoldenSpawn = false;
+    this.powerUpId = 0;
+    this.nextPowerUpSpawnSec = Number.POSITIVE_INFINITY;
+    this.powerUpSpawnMisses = 0;
+    this.magnetNextPullSec = 0;
     this.current = this.createInitialState(this.configuredHearts);
     this.current.phase = 'playing';
     this.spawnInitialFoods();
@@ -251,6 +316,7 @@ export class GameEngine {
       this.trySpawnFood('golden');
     }
 
+    this.scheduleNextPowerUpSpawn(true);
     this.syncRng();
   }
 
@@ -273,6 +339,7 @@ export class GameEngine {
     this.current.stats.elapsedSec = this.current.timeSec;
 
     this.current.combo = tickCombo(this.current.combo, deltaSec);
+    const phasePushedOut = this.expirePowerUpEffects();
 
     // Moving walls advance before the snake moves so a wall never crushes a
     // player that was already standing in the target cell (docs/06 §2.5).
@@ -280,6 +347,23 @@ export class GameEngine {
 
     if (this.current.respawn) {
       this.updateRespawn(deltaSec);
+      this.expirePowerUpPickups();
+      this.updatePowerUpSpawner();
+      this.evaluateObjectives(deltaSec);
+      this.finishTick();
+      return true;
+    }
+
+    this.pullMagnetTargets();
+
+    if (phasePushedOut) {
+      // docs/05 §3.4: the expiry push consumes this tick's movement instead of
+      // granting a free extra step on top of it.
+      this.expireFoods();
+      this.expirePowerUpPickups();
+      this.spawnPendingFoods();
+      this.updatePowerUpSpawner();
+      this.updateSpeed();
       this.evaluateObjectives(deltaSec);
       this.finishTick();
       return true;
@@ -366,8 +450,19 @@ export class GameEngine {
       this.consumeFood(foodAtHead);
     }
 
+    const pickupAtHead = findPowerUpAt(this.current.powerUps, head);
+
+    if (pickupAtHead) {
+      this.current.powerUps = this.current.powerUps.filter(
+        (pickup) => pickup.id !== pickupAtHead.id,
+      );
+      this.applyPowerUp(pickupAtHead.powerUpId, pickupAtHead.cell);
+    }
+
     this.expireFoods();
+    this.expirePowerUpPickups();
     this.spawnPendingFoods(foodAtHead?.kind === 'apple');
+    this.updatePowerUpSpawner();
     this.updateSpeed();
     this.evaluateObjectives(deltaSec);
     this.finishTick();
@@ -421,6 +516,10 @@ export class GameEngine {
         invulnUntilSec: this.current.snake.invulnUntilSec,
       },
       foods: this.current.foods.map((food) => ({ ...food, cell: { ...food.cell } })),
+      powerUps: this.current.powerUps.map((pickup) => ({
+        ...pickup,
+        cell: { ...pickup.cell },
+      })),
       combo: { ...this.current.combo },
       stats: { ...this.current.stats },
       objective: {
@@ -428,6 +527,7 @@ export class GameEngine {
         progress: this.current.objective.progress.map((progress) => ({ ...progress })),
       },
       effects: { ...this.current.effects },
+      activePowerUps: activePowerUpTimers(this.current.effects, this.current.timeSec),
       hazards: cloneHazardState(this.current.hazards),
       modifiers: [...this.modifiers],
       rng: this.rng.snapshot(),
@@ -442,10 +542,18 @@ export class GameEngine {
     return food;
   }
 
+  /** Debug helper used by headless tests; not a gameplay entry point. */
+  placePowerUp(powerUpId: PowerUpId, cell: Vec): PowerUpPickup {
+    this.current.foods = this.current.foods.filter((food) => !sameCell(food.cell, cell));
+    const pickup = createPowerUpPickup(this.nextPowerUpId(), powerUpId, cell, this.current.timeSec);
+    this.current.powerUps.push(pickup);
+    return pickup;
+  }
+
   /**
    * Timed phase state used by the phase power-up and hazard collision tests.
-   * `activatePhase`/`activateShield` keep the power-up rules in one place; the
-   * M3 power-up system calls these instead of duplicating timer handling.
+   * Power-up pickups go through the shared timers in `powerup-system` so the
+   * rules (refresh, expiry, HUD) live in one place.
    */
   activatePhase(durationSec: number = PHASE_DURATION_SEC): void {
     this.current.effects.phaseUntilSec = Math.max(
@@ -461,6 +569,11 @@ export class GameEngine {
     );
   }
 
+  /** Apply a power-up as if its pickup had just been collected. */
+  grantPowerUp(id: PowerUpId): void {
+    this.applyPowerUp(id, this.current.snake.cells[0] ?? { x: 0, y: 0 });
+  }
+
   /** Blast the current head (or an explicit centre); returns destroyed hazards. */
   blast(center?: Vec): HazardRemoval[] {
     const target = center ?? this.current.snake.cells[0];
@@ -474,6 +587,9 @@ export class GameEngine {
 
   readonly debug = {
     placeFood: (kind: FoodKind, cell: Vec): Food => this.placeFood(kind, cell),
+    placePowerUp: (id: PowerUpId, cell: Vec): PowerUpPickup => this.placePowerUp(id, cell),
+    spawnPowerUp: (id?: PowerUpId): boolean => this.trySpawnPowerUp(true, id),
+    grantPowerUp: (id: PowerUpId): void => this.grantPowerUp(id),
     step: (ticks = 1): void => {
       for (let index = 0; index < ticks; index += 1) {
         this.tick();
@@ -515,6 +631,7 @@ export class GameEngine {
       board: this.board,
       snake,
       foods: [],
+      powerUps: [],
       combo: createCombo(),
       score: 0,
       hearts: Math.max(1, Math.floor(hearts ?? defaultHearts)),
@@ -532,7 +649,14 @@ export class GameEngine {
       },
       objective: createObjectiveState(this.objectiveConfig?.objectives ?? []),
       respawn: null,
-      effects: { phaseUntilSec: 0, shieldUntilSec: 0 },
+      effects: {
+        phaseUntilSec: 0,
+        shieldUntilSec: 0,
+        surgeUntilSec: 0,
+        slowUntilSec: 0,
+        magnetUntilSec: 0,
+        multiplierUntilSec: 0,
+      },
       hazards: cloneHazardState(this.hazardTemplate),
       modifiers: this.modifiers,
       rng: this.rng.snapshot(),
@@ -555,6 +679,7 @@ export class GameEngine {
     return [
       ...this.current.snake.cells,
       ...this.current.foods.map((food) => food.cell),
+      ...this.current.powerUps.map((pickup) => pickup.cell),
       ...hazardBlockedCells(this.current.hazards),
     ];
   }
@@ -607,6 +732,11 @@ export class GameEngine {
 
   private consumeFood(food: Food): void {
     let awarded = 0;
+    let scoreMultiplier = effectiveComboMultiplier(
+      this.current.combo.multiplier,
+      this.current.effects,
+      this.current.timeSec,
+    );
 
     if (isFoodKind(food.kind)) {
       const previousMultiplier = this.current.combo.multiplier;
@@ -617,7 +747,12 @@ export class GameEngine {
         this.current.stats.goldenFoodsEaten += 1;
       }
 
-      awarded = foodScore(food.kind, this.current.combo.multiplier);
+      scoreMultiplier = effectiveComboMultiplier(
+        this.current.combo.multiplier,
+        this.current.effects,
+        this.current.timeSec,
+      );
+      awarded = foodScore(food.kind, scoreMultiplier);
 
       if (this.current.combo.multiplier !== previousMultiplier) {
         this.current.events.push({
@@ -627,7 +762,7 @@ export class GameEngine {
         });
       }
     } else {
-      awarded = foodScore(food.kind, this.current.combo.multiplier);
+      awarded = foodScore(food.kind, scoreMultiplier);
     }
 
     const baseAwarded = foodScore(food.kind, 1);
@@ -708,25 +843,24 @@ export class GameEngine {
   }
 
   private updateSpeed(): void {
+    let baseTps: number;
+
     if (this.mode === 'endless') {
       const steps = Math.floor(this.current.stats.foodsEaten / ENDLESS_FOODS_PER_STEP);
-      this.current.speedTps = clamp(
+      baseTps = clamp(
         this.baseSpeedTps + steps * ENDLESS_SPEED_STEP,
         MIN_SPEED_TPS,
         ENDLESS_SPEED_CAP,
       );
-      return;
+    } else {
+      baseTps = clamp(
+        this.baseSpeedTps + this.speedRampPerFood * this.current.stats.foodsEaten,
+        MIN_SPEED_TPS,
+        this.speedCap,
+      );
     }
 
-    if (this.speedRampPerFood <= 0) {
-      return;
-    }
-
-    this.current.speedTps = clamp(
-      this.baseSpeedTps + this.speedRampPerFood * this.current.stats.foodsEaten,
-      MIN_SPEED_TPS,
-      this.speedCap,
-    );
+    this.current.speedTps = effectiveSpeedTps(baseTps, this.current.effects, this.current.timeSec);
   }
 
   /**
@@ -838,6 +972,7 @@ export class GameEngine {
     const oldCells = this.current.snake.cells;
     const occupied = [
       ...this.current.foods.map((food) => food.cell),
+      ...this.current.powerUps.map((pickup) => pickup.cell),
       ...hazardBlockedCells(this.current.hazards),
     ];
     const head = findRespawnHead(this.board, occupied, RESPAWN_LENGTH);
@@ -902,6 +1037,406 @@ export class GameEngine {
       );
       dropped += 1;
     }
+  }
+
+  private scheduleNextPowerUpSpawn(first: boolean): void {
+    if (this.powerUpWhitelist.length === 0) {
+      this.nextPowerUpSpawnSec = Number.POSITIVE_INFINITY;
+      return;
+    }
+
+    const minSec = first ? this.powerUpFirstSpawnMinSec : this.powerUpIntervalMinSec;
+    const maxSec = first ? this.powerUpFirstSpawnMaxSec : this.powerUpIntervalMaxSec;
+    this.nextPowerUpSpawnSec = this.current.timeSec + this.randomRange(minSec, maxSec);
+  }
+
+  private randomRange(minSec: number, maxSec: number): number {
+    const min = Math.max(0, Math.min(minSec, maxSec));
+    const max = Math.max(min, maxSec);
+
+    return max <= min ? min : min + this.rng.next() * (max - min);
+  }
+
+  private expirePowerUpEffects(): boolean {
+    let phasePushedOut = false;
+
+    for (const id of expireTimedPowerUps(this.current.effects, this.current.timeSec)) {
+      this.current.events.push({ type: 'powerup:ended', id });
+
+      if (id === 'phase') {
+        phasePushedOut = this.pushPhaseHeadOutOfHazard();
+      }
+    }
+
+    return phasePushedOut;
+  }
+
+  /**
+   * docs/05 §3.4/06 §2.2: when phase ends inside a phase wall or moving wall,
+   * slide the head forward to the first free cell; never resolve it as damage.
+   */
+  private pushPhaseHeadOutOfHazard(): boolean {
+    const snake = this.current.snake;
+    const head = snake.cells[0];
+
+    if (!head) {
+      return false;
+    }
+
+    const contact = contactAt(this.current.hazards, head, this.current.timeSec);
+
+    if (!contact || (contact.kind !== 'phase-wall' && contact.kind !== 'moving-block')) {
+      return false;
+    }
+
+    let cursor = { ...head };
+    let target: Vec | null = null;
+
+    for (let step = 0; step < Math.max(this.board.cols, this.board.rows); step += 1) {
+      cursor = addCell(cursor, snake.direction);
+
+      if (!isInside(this.board, cursor)) {
+        if (!this.wrapEnabled) {
+          break;
+        }
+
+        cursor = wrapCell(this.board, cursor);
+      }
+
+      if (this.isSnakeCellFree(cursor, head)) {
+        target = cursor;
+        break;
+      }
+    }
+
+    if (!target) {
+      target = findPortalExit(this.current.hazards, this.board, head, snake.cells);
+    }
+
+    if (!target) {
+      return false;
+    }
+
+    snake.cells = [target, ...snake.cells.slice(1)];
+    return true;
+  }
+
+  private isSnakeCellFree(cell: Vec, currentHead: Vec): boolean {
+    if (
+      this.current.snake.cells.some(
+        (entry) => !sameCell(entry, currentHead) && sameCell(entry, cell),
+      )
+    ) {
+      return false;
+    }
+
+    return (
+      !hazardBlockedCells(this.current.hazards).some((entry) => sameCell(entry, cell)) &&
+      !this.current.foods.some((food) => sameCell(food.cell, cell)) &&
+      !this.current.powerUps.some((pickup) => sameCell(pickup.cell, cell))
+    );
+  }
+
+  private expirePowerUpPickups(): void {
+    const expired = this.current.powerUps.filter((pickup) =>
+      isPowerUpExpired(pickup, this.current.timeSec),
+    );
+
+    if (expired.length === 0) {
+      return;
+    }
+
+    this.current.powerUps = this.current.powerUps.filter(
+      (pickup) => !isPowerUpExpired(pickup, this.current.timeSec),
+    );
+
+    for (const pickup of expired) {
+      this.current.events.push({
+        type: 'powerup:expired',
+        id: pickup.powerUpId,
+      });
+    }
+  }
+
+  private updatePowerUpSpawner(): void {
+    if (this.powerUpWhitelist.length === 0 || this.current.timeSec < this.nextPowerUpSpawnSec) {
+      return;
+    }
+
+    if (this.current.powerUps.length >= POWERUP_MAX_ON_BOARD) {
+      this.scheduleNextPowerUpSpawn(false);
+      return;
+    }
+
+    const force = this.powerUpSpawnMisses >= POWERUP_SPAWN_MISS_LIMIT;
+    const spawned = this.trySpawnPowerUp(force);
+    this.powerUpSpawnMisses = spawned ? 0 : this.powerUpSpawnMisses + 1;
+    this.scheduleNextPowerUpSpawn(false);
+  }
+
+  private trySpawnPowerUp(force: boolean, forcedId?: PowerUpId): boolean {
+    const head = this.current.snake.cells[0];
+
+    if (!head || this.current.powerUps.length >= POWERUP_MAX_ON_BOARD) {
+      return false;
+    }
+
+    const occupied = this.occupiedCells();
+    const preferred: Vec[] = [];
+    const fallback: Vec[] = [];
+
+    for (let y = 0; y < this.board.rows; y += 1) {
+      for (let x = 0; x < this.board.cols; x += 1) {
+        const cell = { x, y };
+
+        if (occupied.some((entry) => sameCell(entry, cell))) {
+          continue;
+        }
+
+        if (!force) {
+          if (manhattan(cell, head) < POWERUP_MIN_DIST_HEAD) {
+            continue;
+          }
+
+          if (this.isInFrontOfHead(head, cell)) {
+            continue;
+          }
+        }
+
+        const awayFromOtherPickups = this.current.powerUps.every(
+          (pickup) => manhattan(pickup.cell, cell) >= POWERUP_MIN_DIST_OTHER,
+        );
+
+        if (awayFromOtherPickups) {
+          preferred.push(cell);
+        } else {
+          fallback.push(cell);
+        }
+      }
+    }
+
+    const candidates = preferred.length > 0 ? preferred : fallback;
+
+    if (candidates.length === 0) {
+      return false;
+    }
+
+    const powerUpId = forcedId ?? pickWeightedPowerUp(this.powerUpWhitelist, this.rng);
+
+    if (!powerUpId) {
+      return false;
+    }
+
+    const cell = candidates[this.rng.int(0, candidates.length)];
+
+    if (!cell) {
+      return false;
+    }
+
+    const pickup = createPowerUpPickup(this.nextPowerUpId(), powerUpId, cell, this.current.timeSec);
+    this.current.powerUps.push(pickup);
+    this.current.events.push({
+      type: 'powerup:spawned',
+      id: powerUpId,
+      cell: { ...cell },
+    });
+    return true;
+  }
+
+  private isInFrontOfHead(head: Vec, cell: Vec): boolean {
+    const direction = this.current.snake.direction;
+    let cursor = { ...head };
+
+    for (let step = 0; step < POWERUP_FRONT_CLEARANCE; step += 1) {
+      cursor = addCell(cursor, direction);
+
+      if (sameCell(cursor, cell)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private nextPowerUpId(): number {
+    this.powerUpId += 1;
+    return this.powerUpId;
+  }
+
+  private applyPowerUp(id: PowerUpId, cell: Vec): void {
+    this.current.events.push({ type: 'powerup:collected', id, cell: { ...cell } });
+
+    switch (id) {
+      case 'surge':
+      case 'slow':
+      case 'magnet':
+      case 'phase':
+      case 'shield':
+      case 'multiplier':
+        activateTimedPowerUp(this.current.effects, id, this.current.timeSec);
+
+        if (id === 'magnet') {
+          this.magnetNextPullSec = this.current.timeSec;
+        }
+
+        break;
+      case 'trim':
+        this.applyTrim();
+        break;
+      case 'blast': {
+        const removed = this.blast();
+        this.current.events.push({
+          type: 'powerup:blast',
+          center: { ...cell },
+          removed: removed.length,
+        });
+        break;
+      }
+      case 'lucky': {
+        const cells = this.spawnLuckyFoods();
+        this.current.events.push({
+          type: 'powerup:lucky',
+          cells: cells.map((entry) => ({ ...entry })),
+        });
+        break;
+      }
+    }
+
+    // Timed speed changes take effect immediately so the HUD and next tick's
+    // delta agree; docs/05 §5.3 recomputes all multipliers every tick.
+    this.updateSpeed();
+  }
+
+  /** docs/05 §3.5: growth is consumed before body cells, never below 3. */
+  private applyTrim(): void {
+    const snake = this.current.snake;
+    let remaining = TRIM_REMOVE_CELLS;
+    const growthConsumed = Math.min(snake.growth, remaining);
+    snake.growth -= growthConsumed;
+    remaining -= growthConsumed;
+
+    if (remaining > 0) {
+      const targetLength = Math.max(TRIM_MIN_LENGTH, snake.cells.length - remaining);
+      snake.cells = snake.cells.slice(0, targetLength);
+    }
+
+    this.current.score += TRIM_SCORE;
+    this.current.stats.baseScore += TRIM_SCORE;
+  }
+
+  private pullMagnetTargets(): void {
+    if (this.current.timeSec >= this.current.effects.magnetUntilSec) {
+      return;
+    }
+
+    if (this.magnetNextPullSec < this.current.timeSec - MAGNET_PULL_INTERVAL_SEC) {
+      this.magnetNextPullSec = this.current.timeSec;
+    }
+
+    let pulls = 0;
+
+    while (
+      this.magnetNextPullSec <= this.current.timeSec &&
+      pulls < MAGNET_MAX_PULLS_PER_TICK &&
+      this.current.timeSec < this.current.effects.magnetUntilSec
+    ) {
+      this.pullOneMagnetFood();
+      this.magnetNextPullSec += MAGNET_PULL_INTERVAL_SEC;
+      pulls += 1;
+    }
+  }
+
+  private pullOneMagnetFood(): void {
+    const head = this.current.snake.cells[0];
+
+    if (!head) {
+      return;
+    }
+
+    const target = magnetTargets(this.current.foods, head, MAGNET_RADIUS)[0];
+
+    if (!target) {
+      return;
+    }
+
+    for (const candidate of magnetStepCandidates(target, head)) {
+      if (!this.isFoodCellFree(candidate, target.id)) {
+        continue;
+      }
+
+      this.current.foods = this.current.foods.map((food) =>
+        food.id === target.id ? { ...food, cell: { ...candidate } } : food,
+      );
+      return;
+    }
+  }
+
+  private isFoodCellFree(cell: Vec, movingFoodId: number): boolean {
+    if (!isInside(this.board, cell)) {
+      return false;
+    }
+
+    if (this.current.snake.cells.some((entry) => sameCell(entry, cell))) {
+      return false;
+    }
+
+    if (this.current.foods.some((food) => food.id !== movingFoodId && sameCell(food.cell, cell))) {
+      return false;
+    }
+
+    if (this.current.powerUps.some((pickup) => sameCell(pickup.cell, cell))) {
+      return false;
+    }
+
+    return !hazardBlockedCells(this.current.hazards).some((entry) => sameCell(entry, cell));
+  }
+
+  /** docs/05 §3.9: up to five apples at Manhattan distance 2–4, cap 8 total. */
+  private spawnLuckyFoods(): Vec[] {
+    const head = this.current.snake.cells[0];
+
+    if (!head) {
+      return [];
+    }
+
+    const slots = Math.min(
+      LUCKY_FOOD_COUNT,
+      Math.max(0, LUCKY_FOOD_CAP - this.current.foods.length),
+    );
+    const candidates: Vec[] = [];
+
+    for (let y = 0; y < this.board.rows; y += 1) {
+      for (let x = 0; x < this.board.cols; x += 1) {
+        const cell = { x, y };
+        const distance = manhattan(cell, head);
+
+        if (
+          distance < LUCKY_FOOD_MIN_DIST ||
+          distance > LUCKY_FOOD_MAX_DIST ||
+          !this.isFoodCellFree(cell, -1)
+        ) {
+          continue;
+        }
+
+        candidates.push(cell);
+      }
+    }
+
+    const spawned: Vec[] = [];
+
+    while (spawned.length < slots && candidates.length > 0) {
+      const index = this.rng.int(0, candidates.length);
+      const [cell] = candidates.splice(index, 1);
+
+      if (!cell) {
+        continue;
+      }
+
+      this.current.foods.push(createFood(this.nextFoodId(), 'apple', cell, this.current.timeSec));
+      spawned.push({ ...cell });
+    }
+
+    return spawned;
   }
 
   private applyDamage(cause: DamageCause, phasePassable = false): DamageOutcome {

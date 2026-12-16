@@ -1,4 +1,11 @@
-import { DARKNESS_ALPHA, DARKNESS_EDGE_FEATHER_CELLS, DARKNESS_RADIUS_CELLS } from '../core/config';
+import {
+  DARKNESS_ALPHA,
+  DARKNESS_EDGE_FEATHER_CELLS,
+  DARKNESS_RADIUS_CELLS,
+  POWERUPS,
+  POWERUP_FADE_SEC,
+  type PowerUpShape,
+} from '../core/config';
 import type {
   BoardSize,
   Food,
@@ -7,6 +14,7 @@ import type {
   HazardSnapshot,
   LaserHazard,
   MovingBlockState,
+  PowerUpPickup,
   Vec,
 } from '../core/types';
 import { isMovingBlockWarning, laserCycleAt, movingBlockCells } from '../systems/hazard-system';
@@ -168,6 +176,21 @@ export class GameRenderer {
       case 'snake:shielded':
         this.burst(head, this.palette.white, FOOD_PARTICLE_COUNT);
         break;
+      case 'powerup:collected':
+        this.burst(event.cell, POWERUPS[event.id].color, this.reducedMotion ? 4 : 12);
+        break;
+      case 'powerup:blast':
+        this.burst(event.center, this.palette.white, DAMAGE_PARTICLE_COUNT);
+        break;
+      case 'powerup:lucky':
+        for (const cell of event.cells) {
+          this.burst(cell, POWERUPS.lucky.color, 4);
+        }
+        break;
+      case 'powerup:spawned':
+      case 'powerup:expired':
+      case 'powerup:ended':
+        break;
       case 'level:complete':
         this.burst(head, this.palette.golden, DAMAGE_PARTICLE_COUNT);
         break;
@@ -202,6 +225,7 @@ export class GameRenderer {
 
     this.drawGrid(snapshot.board, metrics);
     this.drawHazards(snapshot.hazards, snapshot.timeSec, metrics);
+    this.drawPowerUps(snapshot.powerUps, snapshot.timeSec, metrics);
 
     for (const food of snapshot.foods) {
       this.drawFood(food, metrics, snapshot.timeSec);
@@ -689,6 +713,164 @@ export class GameRenderer {
           rect.size - inset * 3.2,
         );
       }
+    }
+
+    context.restore();
+  }
+
+  private drawPowerUps(
+    pickups: readonly PowerUpPickup[],
+    timeSec: number,
+    metrics: BoardMetrics,
+  ): void {
+    const context = this.context;
+
+    for (const pickup of pickups) {
+      const config = POWERUPS[pickup.powerUpId];
+      const remaining = pickup.expiresAtSec - timeSec;
+      const blink =
+        remaining <= POWERUP_FADE_SEC
+          ? 0.32 + 0.68 * (0.5 + 0.5 * Math.sin(timeSec * 12 + pickup.id))
+          : 1;
+      const x = metrics.offsetX + (pickup.cell.x + 0.5) * metrics.cell;
+      const y = metrics.offsetY + (pickup.cell.y + 0.5) * metrics.cell;
+      const size = metrics.cell * 0.72;
+
+      context.save();
+      context.globalAlpha = blink;
+      context.shadowColor = config.color;
+      context.shadowBlur = metrics.cell * 0.42;
+      roundedRect(context, x - size / 2, y - size / 2, size, size, metrics.cell * 0.16);
+      context.fillStyle = this.palette.background;
+      context.globalAlpha = blink * 0.72;
+      context.fill();
+      context.globalAlpha = blink;
+      context.lineWidth = Math.max(1, metrics.cell * 0.035);
+      context.strokeStyle = config.color;
+      context.stroke();
+      context.shadowBlur = 0;
+      this.drawPowerUpShape(config.shape, x, y, size * 0.29, config.color);
+      context.restore();
+    }
+  }
+
+  private drawPowerUpShape(
+    shape: PowerUpShape,
+    x: number,
+    y: number,
+    radius: number,
+    color: string,
+  ): void {
+    const context = this.context;
+    const r = radius;
+
+    context.save();
+    context.strokeStyle = color;
+    context.fillStyle = color;
+    context.lineWidth = Math.max(1.5, r * 0.28);
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+
+    switch (shape) {
+      case 'chevrons':
+        context.beginPath();
+        context.moveTo(x - r * 0.7, y - r * 0.7);
+        context.lineTo(x, y);
+        context.lineTo(x - r * 0.7, y + r * 0.7);
+        context.moveTo(x, y - r * 0.7);
+        context.lineTo(x + r * 0.7, y);
+        context.lineTo(x, y + r * 0.7);
+        context.stroke();
+        break;
+      case 'hourglass':
+        context.beginPath();
+        context.moveTo(x - r * 0.75, y - r);
+        context.lineTo(x + r * 0.75, y - r);
+        context.lineTo(x - r * 0.75, y + r);
+        context.lineTo(x + r * 0.75, y + r);
+        context.closePath();
+        context.stroke();
+        context.beginPath();
+        context.moveTo(x, y - r * 0.25);
+        context.lineTo(x, y + r * 0.25);
+        context.stroke();
+        break;
+      case 'magnet':
+        context.beginPath();
+        context.arc(x, y - r * 0.15, r * 0.62, Math.PI, 0, false);
+        context.lineTo(x + r * 0.62, y + r * 0.75);
+        context.moveTo(x - r * 0.62, y - r * 0.15);
+        context.lineTo(x - r * 0.62, y + r * 0.75);
+        context.stroke();
+        context.fillRect(x - r * 0.82, y + r * 0.55, r * 0.4, r * 0.4);
+        context.fillRect(x + r * 0.42, y + r * 0.55, r * 0.4, r * 0.4);
+        break;
+      case 'ghost':
+        context.beginPath();
+        context.arc(x, y - r * 0.15, r * 0.72, Math.PI, 0, false);
+        context.lineTo(x + r * 0.72, y + r * 0.72);
+        context.lineTo(x + r * 0.36, y + r * 0.42);
+        context.lineTo(x, y + r * 0.72);
+        context.lineTo(x - r * 0.36, y + r * 0.42);
+        context.lineTo(x - r * 0.72, y + r * 0.72);
+        context.closePath();
+        context.stroke();
+        break;
+      case 'scissors':
+        context.beginPath();
+        context.arc(x - r * 0.55, y + r * 0.55, r * 0.28, 0, TAU);
+        context.stroke();
+        context.beginPath();
+        context.arc(x + r * 0.55, y + r * 0.55, r * 0.28, 0, TAU);
+        context.stroke();
+        context.beginPath();
+        context.moveTo(x - r * 0.35, y + r * 0.3);
+        context.lineTo(x + r * 0.6, y - r * 0.8);
+        context.moveTo(x + r * 0.35, y + r * 0.3);
+        context.lineTo(x - r * 0.6, y - r * 0.8);
+        context.stroke();
+        break;
+      case 'hexagon':
+      case 'star':
+      case 'burst': {
+        const points = shape === 'hexagon' ? 6 : shape === 'star' ? 4 : 8;
+        const inner = shape === 'hexagon' ? 1 : shape === 'star' ? 0.42 : 0.55;
+
+        context.beginPath();
+
+        for (let index = 0; index < points * 2; index += 1) {
+          const angle = -Math.PI / 2 + (index / (points * 2)) * TAU;
+          const scale = index % 2 === 0 ? 1 : inner;
+          const px = x + Math.cos(angle) * r * scale;
+          const py = y + Math.sin(angle) * r * scale;
+
+          if (index === 0) {
+            context.moveTo(px, py);
+          } else {
+            context.lineTo(px, py);
+          }
+        }
+
+        context.closePath();
+        context.stroke();
+        break;
+      }
+      case 'clover':
+        for (const offset of [
+          { x: -0.42, y: -0.42 },
+          { x: 0.42, y: -0.42 },
+          { x: -0.42, y: 0.42 },
+          { x: 0.42, y: 0.42 },
+        ]) {
+          context.beginPath();
+          context.arc(x + r * offset.x, y + r * offset.y, r * 0.42, 0, TAU);
+          context.fill();
+        }
+        context.beginPath();
+        context.moveTo(x, y + r * 0.5);
+        context.lineTo(x, y + r * 1.05);
+        context.stroke();
+        break;
     }
 
     context.restore();

@@ -1,10 +1,11 @@
 import { useCallback } from 'react';
-import { COMBO_WINDOW_SEC } from '@/game/core/config';
+import { COMBO_WINDOW_SEC, POWERUPS } from '@/game/core/config';
 import { requireLevel } from '@/game/levels/registry';
 import { levelObjectiveTexts } from '../campaign/objective-text';
 import { formatElapsed, formatScore, formatSpeed } from '../game/format';
 import { useScreenNavigation } from '../shell/AppShell';
 import { DebugOverlay } from '../shell/DebugOverlay';
+import { PowerUpIcon } from '../game/PowerUpIcon';
 import { useGame } from '../shell/useGame';
 
 function comboRatio(remainingSec: number): number {
@@ -34,6 +35,11 @@ export function GameScreen() {
 
   const introOpen = level !== null && intro.stage !== 'done';
   const objectiveTexts = level ? levelObjectiveTexts(level) : [];
+  const shieldTimer = hud.powerUps.find((powerUp) => powerUp.id === 'shield') ?? null;
+  const timedPowerUps = hud.powerUps
+    .filter((powerUp) => powerUp.id !== 'shield')
+    .sort((a, b) => b.remainingSec - a.remainingSec)
+    .slice(0, 4);
 
   return (
     <section
@@ -91,6 +97,12 @@ export function GameScreen() {
           <strong className="hud__value hud__value--hearts" data-testid="hud-hearts">
             {hud.hearts > 0 ? '♥'.repeat(hud.hearts) : '—'}
           </strong>
+          {shieldTimer ? (
+            <span className="hud__shield" data-testid="hud-shield-timer" data-powerup="shield">
+              <PowerUpIcon id="shield" size={16} />
+              {Math.ceil(shieldTimer.remainingSec)}s
+            </span>
+          ) : null}
         </div>
         <div className="hud__cell">
           <span className="hud__label">存活 / TIME</span>
@@ -104,6 +116,40 @@ export function GameScreen() {
             {formatSpeed(hud.speedTps)}
           </strong>
         </div>
+        {timedPowerUps.length > 0 ? (
+          <div className="hud__powerups" data-testid="hud-powerups">
+            {timedPowerUps.map((powerUp) => {
+              const config = POWERUPS[powerUp.id];
+              const ratio =
+                powerUp.durationSec > 0
+                  ? Math.min(Math.max(powerUp.remainingSec / powerUp.durationSec, 0), 1)
+                  : 0;
+              const ending = powerUp.remainingSec <= 1.5;
+
+              return (
+                <div
+                  className="hud__powerup"
+                  data-testid={`hud-powerup-${powerUp.id}`}
+                  data-powerup={powerUp.id}
+                  data-ending={ending ? 'true' : 'false'}
+                  key={powerUp.id}
+                  style={{ color: config.color, borderColor: config.color }}
+                  aria-label={`${config.name}，剩余 ${Math.ceil(powerUp.remainingSec)} 秒`}
+                >
+                  <PowerUpIcon id={powerUp.id} size={18} />
+                  <span className="hud__powerup-name">{config.name}</span>
+                  <span className="hud__powerup-time">{Math.ceil(powerUp.remainingSec)}s</span>
+                  <span className="hud__powerup-bar" aria-hidden="true">
+                    <span
+                      className="hud__powerup-fill"
+                      style={{ width: `${ratio * 100}%`, background: config.color }}
+                    />
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
       <div className="game__board">

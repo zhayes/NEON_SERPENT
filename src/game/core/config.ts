@@ -3,6 +3,7 @@
  * systems should never hard-code gameplay numbers of their own.
  */
 import type { FoodKind } from './types';
+import type { PowerUpId } from '../levels/schema';
 
 export const BOARD_COLS = 24;
 export const BOARD_ROWS = 18;
@@ -112,3 +113,155 @@ export const FOOD_LIFETIMES: Readonly<Record<FoodKind, number | null>> = {
 
 /** Safety cap for the optional fixed-step accumulator helper. */
 export const MAX_TICKS_PER_ADVANCE = 1000;
+
+/**
+ * docs/05 §2: the single power-up catalogue (duration, weight, colour, icon).
+ * `durationSec` is null for instant effects; weights are normalised at draw
+ * time so level whitelists do not need to re-balance.
+ */
+export type PowerUpShape =
+  | 'chevrons'
+  | 'hourglass'
+  | 'magnet'
+  | 'ghost'
+  | 'scissors'
+  | 'hexagon'
+  | 'star'
+  | 'burst'
+  | 'clover';
+
+export interface PowerUpConfig {
+  readonly id: PowerUpId;
+  readonly name: string;
+  readonly nameEn: string;
+  readonly durationSec: number | null;
+  readonly weight: number;
+  readonly color: string;
+  /** Colour-blind fallback printed inside the HUD icon (docs/05 §7). */
+  readonly shortLabel: string;
+  readonly shape: PowerUpShape;
+}
+
+export const POWERUPS: Readonly<Record<PowerUpId, PowerUpConfig>> = {
+  surge: {
+    id: 'surge',
+    name: '加速',
+    nameEn: 'Surge',
+    durationSec: 6,
+    weight: 10,
+    color: '#FFC94A',
+    shortLabel: 'S',
+    shape: 'chevrons',
+  },
+  slow: {
+    id: 'slow',
+    name: '减速',
+    nameEn: 'Slow',
+    durationSec: 6,
+    weight: 14,
+    color: '#38F2FF',
+    shortLabel: 'SL',
+    shape: 'hourglass',
+  },
+  magnet: {
+    id: 'magnet',
+    name: '磁铁',
+    nameEn: 'Magnet',
+    durationSec: 8,
+    weight: 13,
+    color: '#FF3DBE',
+    shortLabel: 'M',
+    shape: 'magnet',
+  },
+  phase: {
+    id: 'phase',
+    name: '相位',
+    nameEn: 'Phase',
+    durationSec: 5,
+    weight: 12,
+    color: '#9B6BFF',
+    shortLabel: 'P',
+    shape: 'ghost',
+  },
+  trim: {
+    id: 'trim',
+    name: '剪断',
+    nameEn: 'Trim',
+    durationSec: null,
+    weight: 8,
+    color: '#B8FF4A',
+    shortLabel: 'T',
+    shape: 'scissors',
+  },
+  shield: {
+    id: 'shield',
+    name: '护盾',
+    nameEn: 'Shield',
+    durationSec: 45,
+    weight: 16,
+    color: '#E8F1FF',
+    shortLabel: 'SH',
+    shape: 'hexagon',
+  },
+  multiplier: {
+    id: 'multiplier',
+    name: '倍率',
+    nameEn: 'Multiplier',
+    durationSec: 10,
+    weight: 12,
+    color: '#FF5C7A',
+    shortLabel: '×2',
+    shape: 'star',
+  },
+  blast: {
+    id: 'blast',
+    name: '爆破',
+    nameEn: 'Blast',
+    durationSec: null,
+    weight: 8,
+    color: '#FF3355',
+    shortLabel: 'B',
+    shape: 'burst',
+  },
+  lucky: {
+    id: 'lucky',
+    name: '幸运',
+    nameEn: 'Lucky',
+    durationSec: null,
+    weight: 5,
+    color: '#7CFFB2',
+    shortLabel: 'L',
+    shape: 'clover',
+  },
+};
+
+export const POWERUP_SURGE_FACTOR = 1.4;
+export const POWERUP_SLOW_FACTOR = 0.65;
+export const POWERUP_MULTIPLIER_FACTOR = 2;
+export const POWERUP_MULTIPLIER_MAX = 16;
+
+export const POWERUP_LIFETIME_SEC = 12;
+export const POWERUP_FADE_SEC = 3;
+export const POWERUP_MAX_ON_BOARD = 2;
+export const POWERUP_MIN_DIST_HEAD = 3;
+export const POWERUP_FRONT_CLEARANCE = 2;
+export const POWERUP_MIN_DIST_OTHER = 3;
+export const POWERUP_FIRST_MIN_SEC = 8;
+export const POWERUP_FIRST_MAX_SEC = 12;
+export const POWERUP_INTERVAL_MIN_SEC = 12;
+export const POWERUP_INTERVAL_MAX_SEC = 18;
+export const POWERUP_SPAWN_MISS_LIMIT = 3;
+
+export const MAGNET_RADIUS = 4;
+export const MAGNET_PULL_INTERVAL_SEC = 0.25;
+/** Safety cap when a whole tick's worth of pull intervals is processed at once. */
+export const MAGNET_MAX_PULLS_PER_TICK = 8;
+
+export const TRIM_REMOVE_CELLS = 4;
+export const TRIM_MIN_LENGTH = 3;
+export const TRIM_SCORE = 100;
+
+export const LUCKY_FOOD_COUNT = 5;
+export const LUCKY_FOOD_MIN_DIST = 2;
+export const LUCKY_FOOD_MAX_DIST = 4;
+export const LUCKY_FOOD_CAP = 8;

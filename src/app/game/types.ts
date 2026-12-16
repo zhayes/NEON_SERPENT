@@ -1,4 +1,4 @@
-import type { FailReason, GamePhase } from '@/game/core/types';
+import type { ActivePowerUpTimer, FailReason, GamePhase } from '@/game/core/types';
 
 export interface EndlessRunStats {
   readonly score: number;
@@ -41,6 +41,8 @@ export interface GameHudState extends EndlessRunStats {
   readonly multiplier: number;
   readonly comboRemainingSec: number;
   readonly hearts: number;
+  /** Active timed power-ups, already clamped to the remaining seconds. */
+  readonly powerUps: readonly ActivePowerUpTimer[];
 }
 
 /** Read-only primitive snapshot consumed by the debug overlay. */

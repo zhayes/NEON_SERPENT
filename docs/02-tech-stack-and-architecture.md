@@ -204,8 +204,12 @@ type GameEvent =
   | { type: 'food:eaten'; kind: FoodKind; cell: Vec; score: number; combo: number }
   | { type: 'snake:damaged'; cause: DamageCause; heartsLeft: number }
   | { type: 'snake:died'; cause: DamageCause }
+  | { type: 'powerup:spawned'; id: PowerUpId; cell: Vec }
   | { type: 'powerup:collected'; id: PowerUpId; cell: Vec }
   | { type: 'powerup:expired'; id: PowerUpId }
+  | { type: 'powerup:ended'; id: PowerUpId }
+  | { type: 'powerup:blast'; center: Vec; removed: number }
+  | { type: 'powerup:lucky'; cells: Vec[] }
   | { type: 'combo:tier'; combo: number }
   | { type: 'level:objective-progress'; current: number; target: number }
   | { type: 'level:complete'; stars: number; score: number; timeSec: number }

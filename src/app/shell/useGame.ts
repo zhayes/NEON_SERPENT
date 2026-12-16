@@ -3,6 +3,7 @@ import { GameEngine } from '@/game/core/engine';
 import { RollingStats } from '@/game/core/debug-stats';
 import type { Direction, FailReason } from '@/game/core/types';
 import { GameRenderer } from '@/game/render/renderer';
+import { effectiveComboMultiplier } from '@/game/systems/powerup-system';
 import { readRenderPalette } from '@/app/game/canvas-theme';
 import { installDebugBridge, isDebugOverlayEnabled } from '@/app/game/debug';
 import {
@@ -51,9 +52,10 @@ function readHud(engine: GameEngine): GameHudState {
     elapsedSec: state.stats.elapsedSec,
     speedTps: state.speedTps,
     combo: state.combo.combo,
-    multiplier: state.combo.multiplier,
+    multiplier: effectiveComboMultiplier(state.combo.multiplier, state.effects, state.timeSec),
     comboRemainingSec: state.combo.remainingSec,
     hearts: state.hearts,
+    powerUps: engine.activePowerUps,
   };
 }
 
@@ -88,6 +90,7 @@ const INITIAL_HUD: GameHudState = {
   multiplier: 1,
   comboRemainingSec: 0,
   hearts: 1,
+  powerUps: [],
 };
 
 export interface LevelIntroView {
@@ -302,6 +305,8 @@ export function useGame({
         snapshot: () => engine.snapshot(),
         completeLevel: () => engine.debug.completeLevel(),
         damage: (cause) => engine.debug.damage(cause),
+        grantPowerUp: (id) => engine.debug.grantPowerUp(id),
+        spawnPowerUp: (id) => engine.debug.spawnPowerUp(id),
       },
     });
 
