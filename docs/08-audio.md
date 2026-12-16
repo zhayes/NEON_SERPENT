@@ -2,6 +2,8 @@
 
 > 状态：已定稿 ｜ 最后更新：2026-12-11
 > 原则：**零音频资源、全部程序化合成、首次交互后解锁、可完全静音**。
+>
+> **实现状态（M3 音效占位）**：WebAudio 骨架已接入 `src/app/audio/`，`GameEvent` 经纯函数 `src/game/audio/sound-map.ts` 映射后由 shell 播放；已接吃/受伤/道具/关卡完成/关卡失败 5 类关键事件。音乐、duck 与全量 sound-map 配方留到 M6。
 
 ## 1. 目标
 
@@ -188,24 +190,26 @@ function scheduleAudio(now: number) {
 
 ```
 src/game/audio/
-├── audio-engine.ts    # AudioContext、总线、音量、suspend/resume
-├── synth.ts           # 振荡器/噪声/包络工具
-├── music.ts           # 曲目、分层、调度器
-├── sound-map.ts       # GameEvent → SfxId[]
-└── sfx.ts             # 每个音效的配方函数
+└── sound-map.ts       # GameEvent → SfxId[]（纯函数，Node 可测）
+
+src/app/audio/
+├── audio-engine.ts    # AudioContext、总线、音量、unlock/suspend/resume
+├── synth.ts           # 振荡器/包络与 M3 关键音效配方
+└── use-audio.ts       # 首次交互解锁、可见性暂停、设置同步
 ```
 
+- 浏览器实现放在 `src/app/audio/`，因为 `src/game/**` 的硬规则禁止访问 `window` / `AudioContext`；引擎只发事件，不直接播声音。
 - `AudioEngine` 只在浏览器侧实例化；不进入纯引擎状态。
 - `sound-map.ts` 是纯函数，可在 Node 测试。
-- 所有音量变更走 `setVolume(bus, value)` 并持久化。
+- 所有音量变更走设置存档（`masterVolume` / `musicVolume` / `sfxVolume` / `muted`）并持久化；M3 只应用主音量与音效增益，音乐增益留给 M6。
 
 ## 11. 验收清单
 
-- [ ] 首次点击后音频解锁；刷新后静音状态保留。
+- [x] 首次点击后音频解锁；刷新后静音状态保留（M3 骨架已覆盖）。
 - [ ] 连续吃 20 个食物无爆音、无明显延迟。
 - [ ] 受伤/死亡/结算的音乐 duck 正确。
 - [ ] 切后台音乐暂停，回前台不补播。
 - [ ] 音乐三轨 + 音效可独立调节。
 - [ ] 手机扬声器下低频不破音。
 - [ ] 静音后无残留声音，取消静音可恢复。
-- [ ] `sound-map` 单测覆盖所有事件。
+- [x] `sound-map` 单测覆盖当前全部 `GameEvent`。

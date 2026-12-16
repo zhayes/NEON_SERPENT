@@ -7,6 +7,7 @@ import { TouchSwipe } from '@/game/input/touch';
 import { effectiveComboMultiplier } from '@/game/systems/powerup-system';
 import { readRenderPalette } from '@/app/game/canvas-theme';
 import { installDebugBridge, isDebugOverlayEnabled } from '@/app/game/debug';
+import { getAudioEngine } from '@/app/audio/audio-engine';
 import {
   LEVEL_INTRO_DONE,
   advanceLevelIntro,
@@ -229,6 +230,7 @@ export function useGame({
     }
 
     const runSeed = createRunSeed(level);
+    const audio = getAudioEngine();
     const engine = new GameEngine(
       level ? { mode: 'campaign', seed: runSeed, level } : { mode: 'endless', seed: runSeed },
     );
@@ -367,6 +369,7 @@ export function useGame({
 
           for (const event of engine.drainEvents()) {
             renderer.handleEvent(event);
+            audio.handleEvent(event);
 
             if (event.type === 'level:complete') {
               terminal = { outcome: 'complete', stars: event.stars, failReason: null };
@@ -392,6 +395,7 @@ export function useGame({
 
         for (const event of engine.drainEvents()) {
           renderer.handleEvent(event);
+          audio.handleEvent(event);
 
           if (event.type === 'level:complete') {
             stars = event.stars;

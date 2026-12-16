@@ -16,6 +16,7 @@ import {
 } from '../campaign/campaign-catalog';
 import { buildCampaignRunResult, type CampaignRunResult } from '../campaign/result-summary';
 import { useMetaStore } from '../state/use-meta-store';
+import { useAudioLifecycle } from '../audio/use-audio';
 import { getLevel, requireLevel } from '@/game/levels/registry';
 import { NeonBackdrop } from './NeonBackdrop';
 import './app-shell.css';
@@ -79,6 +80,7 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
   const [selectedLevelId, setSelectedLevelId] = useState<string | null>(null);
   const [systemReducedMotion, setSystemReducedMotion] = useState(readSystemReducedMotion);
   const meta = useMetaStore();
+  useAudioLifecycle(meta.save.settings);
   const campaignProgress: CampaignProgress = useMemo(
     () => campaignProgressFromSave(meta.save),
     [meta.save],

@@ -1,11 +1,23 @@
+import { getMetaStore } from '@/state/meta-store';
+import type { Settings } from '@/state/save-schema';
 import { useScreenNavigation } from '../shell/AppShell';
+import { useMetaStore } from '../state/use-meta-store';
 
 const SETTINGS_GROUPS = [
-  { label: '音频', detail: '主音量 / 音乐 / 音效' },
   { label: '画面', detail: '扫描线 / 色盲模式' },
   { label: '操作', detail: '键盘提示 / 触控方案 / 滑动灵敏度' },
   { label: '数据', detail: '导入 / 导出 / 清除进度' },
 ] as const;
+
+const VOLUME_CONTROLS = [
+  { key: 'masterVolume', label: '主音量', detail: 'MASTER', ariaLabel: '主音量' },
+  { key: 'musicVolume', label: '音乐', detail: 'MUSIC', ariaLabel: '音乐音量' },
+  { key: 'sfxVolume', label: '音效', detail: 'SFX', ariaLabel: '音效音量' },
+] as const;
+
+function percent(value: number): number {
+  return Math.round(Math.min(1, Math.max(0, value)) * 100);
+}
 
 export function SettingsScreen() {
   const {
@@ -15,6 +27,11 @@ export function SettingsScreen() {
     reducedMotionOverride,
     setReducedMotionOverride,
   } = useScreenNavigation();
+  const { save } = useMetaStore();
+  const settings = save.settings;
+  const updateSettings = (patch: Partial<Settings>): void => {
+    getMetaStore().updateSettings(patch);
+  };
 
   return (
     <section
@@ -27,10 +44,63 @@ export function SettingsScreen() {
         <h1 className="screen__title" id="settings-title">
           设置 <span className="screen__title-en">SETTINGS</span>
         </h1>
-        <p className="screen__lead">选项将在后续里程碑逐步开放；当前为 M0 占位界面。</p>
+        <p className="screen__lead">
+          音频在首次点击或按键后启用；音量与静音会写入本地存档并在刷新后保留。
+        </p>
       </header>
 
-      <div className="panel settings-preview">
+      <div className="panel settings-preview" data-testid="settings-audio">
+        {VOLUME_CONTROLS.map((control) => {
+          const value = settings[control.key];
+
+          return (
+            <div className="settings-volume" key={control.key}>
+              <label className="settings-volume__label" htmlFor={`settings-${control.key}`}>
+                <span>{control.label}</span>
+                <span className="settings-volume__en">{control.detail}</span>
+              </label>
+              <input
+                id={`settings-${control.key}`}
+                className="settings-volume__range"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={percent(value)}
+                data-testid={`settings-${control.key}`}
+                aria-label={control.ariaLabel}
+                aria-valuetext={`${percent(value)}%`}
+                onChange={(event) =>
+                  updateSettings({ [control.key]: Number(event.currentTarget.value) / 100 })
+                }
+              />
+              <output
+                className="settings-volume__value"
+                htmlFor={`settings-${control.key}`}
+                data-testid={`settings-${control.key}-value`}
+              >
+                {percent(value)}%
+              </output>
+            </div>
+          );
+        })}
+
+        <div className="settings-preview__row">
+          <span className="settings-preview__label">静音</span>
+          <span className="settings-preview__detail">
+            保留当前音量设置，只是不再输出声音；刷新后仍生效。
+          </span>
+          <button
+            className="ghost-button"
+            type="button"
+            data-testid="settings-mute-toggle"
+            aria-pressed={settings.muted}
+            onClick={() => updateSettings({ muted: !settings.muted })}
+          >
+            {settings.muted ? '已静音 / MUTED' : '静音 / MUTE'}
+          </button>
+        </div>
+
         {SETTINGS_GROUPS.map((group) => (
           <div className="settings-preview__row" key={group.label}>
             <span className="settings-preview__label">{group.label}</span>

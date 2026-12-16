@@ -297,6 +297,50 @@
   border-bottom: 0;
 }
 
+.settings-volume {
+  display: grid;
+  grid-template-columns: minmax(92px, 132px) minmax(0, 1fr) 52px;
+  gap: var(--space-3);
+  align-items: center;
+  min-width: 0;
+  padding-bottom: var(--space-3);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.settings-volume__label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-volume__en {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+}
+
+.settings-volume__range {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.settings-volume__value {
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .settings-preview__label {
   color: var(--text);
   font-weight: 600;
@@ -450,6 +494,15 @@
 
   .settings-preview__row {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .settings-volume {
+    grid-template-columns: minmax(0, 1fr) 52px;
+  }
+
+  .settings-volume__range {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
 
   .settings-preview__detail {
