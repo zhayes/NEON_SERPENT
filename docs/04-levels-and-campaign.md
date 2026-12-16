@@ -265,6 +265,10 @@ interface LevelDef {
   availablePowerUps: PowerUpId[] | 'none' | 'all'; // 默认 'none'
   powerUpSpawn?: { minSec: number; maxSec: number };
   hazards?: HazardDef[];      // 激光 / 移动墙 / 可选地雷；默认 []
+  hazardLayout?: {            // 程序化危险物数量；默认 0 / 0
+    mines: number;            // 0..12
+    movingBlocks: number;     // 0..6
+  };
   modifiers?: ModifierId[];   // 关卡级修正器；默认 []（wrap / darkness）
   wrap?: boolean;             // 兼容别名，等价于 modifiers: ['wrap']
   darkness?: boolean;         // 兼容别名，等价于 modifiers: ['darkness']
@@ -285,6 +289,7 @@ type Objective =
 - `wrap` 只移动蛇头：从 `x = cols - 1` 向右移动会进入 `x = 0`，纵向同理；身体保持普通历史路径，不整体取模。结算顺序为“边界环绕 → 自身 → 传送门 → 墙/危险物”，因此环绕落点上的墙仍会造成伤害，落点若是传送门端点则在同 tick 传送。
 - `darkness` 是表现层修正器：引擎仍模拟整张棋盘（碰撞、食物、确定性不变），渲染器只显示蛇头半径 4 格，并在快照 `modifiers` 中读取开关。`docs/03` 的 `DARKNESS_RADIUS_CELLS` 是唯一调参来源。
 - `hazards` 已进入 M3 schema：`hazardDefSchema` 支持 `mine` / `laser` / `moving-block`；静态墙、相位墙、传送带、传送门与固定地雷仍由 ASCII 表达。`enemies` / `boss` / `tutorial` 仍未进入 schema；`modifiers` 当前支持 `wrap` / `darkness`，未知 id 由 Zod 拒绝。
+- `hazardLayout` 是 M3 生成器的关卡入口：关卡只声明本局要生成多少地雷/移动墙，`spawner` 在 `start()` 前用独立 seed 流（`${seed}:${level.id}:hazard-layout`）一次性布局。布局不占用食物/道具的 `Rng` 序列，因此同一 seed 同结果、且不会改变既有食物序列。生成器拒绝蛇身、墙体/传送带/传送门/已有危险物、食物/道具、出生点 3 格内、蛇头正前方 2 格，并在放置后做 BFS 可达性检查，确保不会把蛇头与食物隔断；地雷与移动墙同屏上限分别为 12 / 6，校验器把 `hazards` 与 `hazardLayout` 合并计数。
 - 关卡开场卡只读同一份 `LevelDef`：编号、名称来自关卡数据，目标文案由 `objectives` 的类型与 target 生成（`src/app/campaign/objective-text.ts`），不在界面里复制关卡字符串。3-2-1 倒计时由 rAF delta 累加驱动；结束前引擎保持 `intro` 不 `start()`，倒计时期间忽略操作，Esc 取消并返回章节页。
 
 ### 11.2 ASCII 地图字符

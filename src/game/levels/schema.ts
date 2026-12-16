@@ -6,6 +6,7 @@
  * is derived from it, while the parser turns the ASCII map into board entities.
  */
 import { z } from 'zod';
+import { MAX_MINES_PER_BOARD, MAX_MOVING_BLOCKS } from '../core/config';
 
 export const POWER_UP_IDS = [
   'surge',
@@ -119,6 +120,21 @@ export type LaserHazardDef = z.infer<typeof laserHazardSchema>;
 export type MovingBlockHazardDef = z.infer<typeof movingBlockHazardSchema>;
 
 /**
+ * Counts for procedurally laid-out hazards (docs/06 §6). Placement happens at
+ * match start from a seed-derived Rng, so levels only declare how many mines or
+ * moving walls they want, not where they are. Explicit `hazards` remain the
+ * route for hand-authored set pieces.
+ */
+export const hazardLayoutSchema = z
+  .object({
+    mines: z.number().int().min(0).max(MAX_MINES_PER_BOARD).default(0),
+    movingBlocks: z.number().int().min(0).max(MAX_MOVING_BLOCKS).default(0),
+  })
+  .default({ mines: 0, movingBlocks: 0 });
+
+export type HazardLayoutConfig = z.infer<typeof hazardLayoutSchema>;
+
+/**
  * Level-wide, non-entity rules (docs/06 §2.10). `wrap` opens the board edge;
  * `darkness` limits rendered visibility around the head. Every modifier is
  * pure level data so a level can opt in without a mode-specific code branch.
@@ -172,6 +188,8 @@ export const levelDefSchema = z.object({
   powerUpSpawn: powerUpSpawnConfigSchema.optional(),
   /** Dynamic hazards (lasers, moving walls, optionally fixed mines). */
   hazards: z.array(hazardDefSchema).default([]),
+  /** Seed-derived mine / moving-wall counts for docs/06 §6 fairness placement. */
+  hazardLayout: hazardLayoutSchema,
   /**
    * Canonical level-modifier list. Unknown ids are rejected so a typo cannot
    * silently disable a mechanic. Aliases below are kept for level authors and

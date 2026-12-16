@@ -112,7 +112,7 @@
 | 权重 | 按表归一化；关卡可覆盖（如 1-5 只出加速/减速） |
 | 保底 | 连续 3 次未生成时，下一次必出（若白名单非空） |
 
-**公平性**：不在蛇头正前方 2 格生成；不在即将关闭的收缩区内生成；Boss 战中不在护盾内部生成。
+**公平性**：不在蛇头正前方 2 格生成；不在即将关闭的收缩区内生成；Boss 战中不在护盾内部生成。M3 将位置选择收敛到 `src/game/systems/spawner.ts`：`findPowerUpSpawnCell()` 先过滤蛇身、食物、道具与全部危险物，再要求距蛇头 ≥ 3、正前方 2 格清空、优先距其他道具 ≥ 3；连续 3 次失败后的 `force` 只放宽距离偏好，仍不会落在非法格。该函数只读上下文并注入 `Rng`，同 seed 同结果。
 
 ## 5. 叠加与优先级
 
@@ -250,9 +250,9 @@ effectiveSpeed = clamp(base + ramp + external,
 
 - **数据与配置**：`src/game/levels/schema.ts` 的 `POWER_UP_IDS` 是 id 联合类型与关卡白名单校验源；`src/game/core/config.ts` 的 `POWERUPS` 集中保存 9 种道具的持续时长、权重、颜色、字母缩写与图标形状，权重和 98。代码中没有第二份数值表。
 - **运行时**：`GameState.powerUps` 保存场上未拾取道具（id / 类型 / 格 / 生成与过期时间）；`GameState.effects` 保存 surge / slow / magnet / phase / shield / multiplier 六个绝对结束时间。`GameSnapshot.powerUps` 深拷贝给渲染器，`GameEngine.activePowerUps` 给 HUD 返回剩余秒数（纯函数 `activePowerUpTimers()`）。
-- **生成器**：`powerup-system` 按关卡 `availablePowerUps` 过滤白名单（`none` / `all` / 数组），用注入的 `Rng` 按权重抽取；首个生成 8–12s（关卡 `powerUpSpawn` 覆盖），后续 12–18s，同屏上限 2、存在 12s；位置要求距蛇头 ≥ 3、不在正前方 2 格、不覆盖蛇/食物/危险物，并优先距其他道具 ≥ 3。连续 3 次放置失败后下一次放宽公平距离强制尝试（棋盘无空格时仍安全返回）。所有随机调用都进入 `Rng` 快照，同 seed 可复现。
+- **生成器**：`powerup-system` 按关卡 `availablePowerUps` 过滤白名单（`none` / `all` / 数组），用注入的 `Rng` 按权重抽取；首个生成 8–12s（关卡 `powerUpSpawn` 覆盖），后续 12–18s，同屏上限 2、存在 12s。公平位置由 `spawner.ts` 的 `findPowerUpSpawnCell()` 统一裁决：距蛇头 ≥ 3、不在正前方 2 格、不覆盖蛇/食物/危险物，并优先距其他道具 ≥ 3；连续 3 次放置失败后下一次放宽公平距离强制尝试（棋盘无空格时仍安全返回）。所有随机调用都进入 `Rng` 快照，同 seed 可复现。9 种道具、生成器与危险物布局测试见 `tests/unit/game/powerups.test.ts` / `spawner.test.ts`。
 - **效果**：加速 ×1.4 / 减速 ×0.65 在每次 tick 重算并 clamp `[2,20]`；磁铁每 0.25s 将半径 4 内最近食物向蛇头移动一格，仅走空格且不触发拾取；相位/护盾复用 `hazard-system` 的 `phasePassable` 优先级，相位结束时若头仍在相位墙/移动墙内会沿当前方向推出到最近空格且不判死；剪断先扣 growth 再把身体削到最少 3 格并 +100 分；倍率把最终倍率乘 2 并 clamp 16；爆破调用 `blastHazards()` 清除半径 3 的地雷与整块移动墙；幸运在曼哈顿 2–4 格生成最多 5 个苹果并遵守场上 8 个食物上限。
 - **同类叠加**：所有计时道具拾取时刷新为完整时长，不累加；护盾刷新 45s 但层数保持 1；立即类可连续触发。护盾吸收伤害时清盾、给 1.0s 无敌、不打断连击；相位与护盾同时存在时先由相位忽略可穿伤害，护盾留到下一次不可穿伤害。
 - **HUD 与可读性**：`GameScreen` 左下显示最多 4 个计时道具（图标 + 中文名 + 向上取整秒数 + 进度条），护盾单独显示在生命旁；`PowerUpIcon` 用形状、颜色和字母（S / SL / M / P / T / SH / ×2 / B / L）三重编码，色盲模式不依赖颜色。剩余 ≤1.5s 时闪烁。棋盘上的道具同样按 `POWERUPS.shape` 绘制，最后 3s 闪烁。
 - **事件**：新增 `powerup:spawned` / `powerup:collected` / `powerup:expired` / `powerup:ended` / `powerup:blast` / `powerup:lucky`，渲染器已消费；音频层后续只需订阅这些事件（本分项不接入 WebAudio）。
-- **测试**：`tests/unit/game/powerups.test.ts` 共 37 条，覆盖 9 种道具的目录/权重、拾取、计时、刷新、结束、HUD timer、加速/减速、磁铁不穿墙且不吸残片不自动拾取、相位/护盾/受伤矩阵、相位结束推出、剪断 growth 优先与最小长度、爆破地雷/移动墙/空范围、幸运数量/距离/8 上限/无空格、倍率 ×2 与 16 上限、生成器白名单/公平位置/同屏上限/关闭。`npm run verify` 全绿（306 tests）。
+- **测试**：`tests/unit/game/powerups.test.ts` 共 37 条，覆盖 9 种道具的目录/权重、拾取、计时、刷新、结束、HUD timer、加速/减速、磁铁不穿墙且不吸残片不自动拾取、相位/护盾/受伤矩阵、相位结束推出、剪断 growth 优先与最小长度、爆破地雷/移动墙/空范围、幸运数量/距离/8 上限/无空格、倍率 ×2 与 16 上限、生成器白名单/公平位置/同屏上限/关闭。`npm run verify` 全绿（320 tests，含生成器 13 条）。

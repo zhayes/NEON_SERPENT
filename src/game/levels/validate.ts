@@ -456,16 +456,19 @@ function validateHazards(level: LevelDef, parsed: ParsedLevel): LevelValidationI
   }
 
   const defs = level.hazards;
-  const mineCount = parsed.mines.length + defs.filter((hazard) => hazard.type === 'mine').length;
+  const layout = level.hazardLayout ?? { mines: 0, movingBlocks: 0 };
+  const mineCount =
+    parsed.mines.length + defs.filter((hazard) => hazard.type === 'mine').length + layout.mines;
   const laserCount = defs.filter((hazard) => hazard.type === 'laser').length;
-  const blockCount = defs.filter((hazard) => hazard.type === 'moving-block').length;
+  const blockCount =
+    defs.filter((hazard) => hazard.type === 'moving-block').length + layout.movingBlocks;
 
   if (mineCount > MAX_MINES_PER_BOARD) {
     issues.push(
       issue(
         level.id,
         'hazard-invalid',
-        `Board has ${mineCount} mines; limit is ${MAX_MINES_PER_BOARD}`,
+        `Board has ${mineCount} mines including generated layout; limit is ${MAX_MINES_PER_BOARD}`,
       ),
     );
   }
@@ -481,7 +484,7 @@ function validateHazards(level: LevelDef, parsed: ParsedLevel): LevelValidationI
       issue(
         level.id,
         'hazard-invalid',
-        `Board has ${blockCount} moving walls; limit is ${MAX_MOVING_BLOCKS}`,
+        `Board has ${blockCount} moving walls including generated layout; limit is ${MAX_MOVING_BLOCKS}`,
       ),
     );
   }

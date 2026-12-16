@@ -189,6 +189,21 @@ describe('validateLevel — M3 hazards', () => {
     expect(issues.some((issue) => issue.message.includes('within 3 cells of spawn'))).toBe(true);
   });
 
+  it('counts procedurally generated hazards against the board caps', () => {
+    const level = makeLevel({
+      hazardLayout: { mines: 12 },
+      hazards: Array.from({ length: 12 }, (_, index) => ({
+        type: 'mine' as const,
+        id: `authored-mine-${index}`,
+        cell: { x: 1 + (index % 8), y: 1 + Math.floor(index / 8) },
+      })),
+    });
+
+    const issues = validateLevel(level);
+
+    expect(issues.some((issue) => issue.message.includes('including generated layout'))).toBe(true);
+  });
+
   it('rejects a moving wall that sweeps outside the board', () => {
     const level = makeLevel({
       hazards: [

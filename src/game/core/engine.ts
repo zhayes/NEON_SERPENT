@@ -20,12 +20,9 @@ import {
   MAGNET_RADIUS,
   POWERUP_FIRST_MAX_SEC,
   POWERUP_FIRST_MIN_SEC,
-  POWERUP_FRONT_CLEARANCE,
   POWERUP_INTERVAL_MAX_SEC,
   POWERUP_INTERVAL_MIN_SEC,
   POWERUP_MAX_ON_BOARD,
-  POWERUP_MIN_DIST_HEAD,
-  POWERUP_MIN_DIST_OTHER,
   POWERUP_SPAWN_MISS_LIMIT,
   TRIM_MIN_LENGTH,
   TRIM_REMOVE_CELLS,
@@ -109,6 +106,7 @@ import {
   pickWeightedPowerUp,
   resolvePowerUpWhitelist,
 } from '../systems/powerup-system';
+import { findPowerUpSpawnCell, generateHazardLayout } from '../systems/spawner';
 import { parseLevel } from '../levels/parse';
 import {
   resolveLevelModifiers,
@@ -214,7 +212,35 @@ export class GameEngine {
 
     if (level) {
       const parsed = parseLevel(level.ascii);
-      this.hazardTemplate = createHazardState(parsed, level.hazards);
+      const baseHazards = createHazardState(parsed, level.hazards);
+      const layout = level.hazardLayout ?? { mines: 0, movingBlocks: 0 };
+
+      if (layout.mines > 0 || layout.movingBlocks > 0) {
+        const initialSnake = createSnake(parsed.spawn, parsed.spawn.dir, START_LENGTH);
+        const generated = generateHazardLayout(
+          {
+            board: this.board,
+            head: parsed.spawn,
+            direction: parsed.spawn.dir,
+            spawn: parsed.spawn,
+            snake: initialSnake.cells,
+            foods: [...parsed.foods, ...parsed.goldenFoods],
+            blocked: hazardBlockedCells(baseHazards),
+            wrap: this.wrapEnabled,
+          },
+          layout,
+          // Separate stream: adding a layout must not shift food/power-up RNG.
+          createRng(`${this.seed}:${level.id}:hazard-layout`),
+        );
+
+        this.hazardTemplate = createHazardState(parsed, [
+          ...level.hazards,
+          ...generated.mines,
+          ...generated.movingBlocks,
+        ]);
+      } else {
+        this.hazardTemplate = baseHazards;
+      }
     } else {
       this.hazardTemplate = createEmptyHazardState();
     }
@@ -1181,55 +1207,27 @@ export class GameEngine {
       return false;
     }
 
-    const occupied = this.occupiedCells();
-    const preferred: Vec[] = [];
-    const fallback: Vec[] = [];
+    const cell = findPowerUpSpawnCell(
+      {
+        board: this.board,
+        head,
+        direction: this.current.snake.direction,
+        snake: this.current.snake.cells,
+        foods: this.current.foods.map((food) => food.cell),
+        powerUps: this.current.powerUps.map((pickup) => pickup.cell),
+        blocked: hazardBlockedCells(this.current.hazards),
+      },
+      this.rng,
+      { force },
+    );
 
-    for (let y = 0; y < this.board.rows; y += 1) {
-      for (let x = 0; x < this.board.cols; x += 1) {
-        const cell = { x, y };
-
-        if (occupied.some((entry) => sameCell(entry, cell))) {
-          continue;
-        }
-
-        if (!force) {
-          if (manhattan(cell, head) < POWERUP_MIN_DIST_HEAD) {
-            continue;
-          }
-
-          if (this.isInFrontOfHead(head, cell)) {
-            continue;
-          }
-        }
-
-        const awayFromOtherPickups = this.current.powerUps.every(
-          (pickup) => manhattan(pickup.cell, cell) >= POWERUP_MIN_DIST_OTHER,
-        );
-
-        if (awayFromOtherPickups) {
-          preferred.push(cell);
-        } else {
-          fallback.push(cell);
-        }
-      }
-    }
-
-    const candidates = preferred.length > 0 ? preferred : fallback;
-
-    if (candidates.length === 0) {
+    if (!cell) {
       return false;
     }
 
     const powerUpId = forcedId ?? pickWeightedPowerUp(this.powerUpWhitelist, this.rng);
 
     if (!powerUpId) {
-      return false;
-    }
-
-    const cell = candidates[this.rng.int(0, candidates.length)];
-
-    if (!cell) {
       return false;
     }
 
@@ -1241,21 +1239,6 @@ export class GameEngine {
       cell: { ...cell },
     });
     return true;
-  }
-
-  private isInFrontOfHead(head: Vec, cell: Vec): boolean {
-    const direction = this.current.snake.direction;
-    let cursor = { ...head };
-
-    for (let step = 0; step < POWERUP_FRONT_CLEARANCE; step += 1) {
-      cursor = addCell(cursor, direction);
-
-      if (sameCell(cursor, cell)) {
-        return true;
-      }
-    }
-
-    return false;
   }
 
   private nextPowerUpId(): number {

@@ -30,6 +30,7 @@ describe('levelDefSchema', () => {
     expect(parsed.hearts).toBe(3);
     expect(parsed.food).toEqual({ normalOnBoard: 1 });
     expect(parsed.availablePowerUps).toBe('none');
+    expect(parsed.hazardLayout).toEqual({ mines: 0, movingBlocks: 0 });
     expect(parsed.ascii).toEqual(ASCII_ROWS);
   });
 
@@ -86,6 +87,8 @@ describe('levelDefSchema', () => {
       { ...VALID_INPUT, availablePowerUps: ['teleport'] },
       { ...VALID_INPUT, parTimeSec: 20 },
       { ...VALID_INPUT, food: { normalOnBoard: 0 } },
+      { ...VALID_INPUT, hazardLayout: { mines: 13 } },
+      { ...VALID_INPUT, hazardLayout: { movingBlocks: 7 } },
       { ...VALID_INPUT, ascii: [] },
     ];
 

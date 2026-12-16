@@ -152,7 +152,7 @@ interface RadiationDef {
 - 运行时：`GameState.hazards` 暴露 7 类实体；`GameState.effects` 保存相位/护盾计时；`GameSnapshot.hazards` 深拷贝给渲染器，渲染层只读。
 - 数值（`src/game/core/config.ts`）：激光 `0.75s 预警 → 1.5s 激活 → 2.0s 冷却`；移动墙 `3 格 / 6s 往返 / 转向 0.5s 预警`；传送门冷却 `0.3s`；爆破半径 `3`；地雷 ≤ 12、激光 ≤ 6、移动墙 ≤ 6。
 - 碰撞：`contactAt()` 返回 `phasePassable` 与 `DamageCause`；相位优先忽略可穿危险，护盾随后吸收一次并给 1.0s 无敌，静态墙/边界/自身仍走护盾结算（docs/05 §6）。
-- 公平性：危险物布局生成器尚未接入；本分项已在校验器强制传送门成对、危险物距出生点 > 3 格、激光/移动墙行程在界内且不与固定实体重叠。道具生成器已按 docs/05 §4 接入（白名单/权重/距蛇头 ≥3/不在正前方 2 格/同屏 2 个）。
+- 公平性：危险物布局生成器已接入 `LevelDef.hazardLayout`（见 §2.13）；校验器仍强制传送门成对、危险物距出生点 > 3 格、激光/移动墙行程在界内且不与固定实体重叠。道具生成器按 docs/05 §4 接入（白名单/权重/距蛇头 ≥3/不在正前方 2 格/同屏 2 个）。
 - 渲染：`src/game/render/renderer.ts` 绘制墙体、虚线相位墙、地雷脉冲、激光预警细线/激活光束/冷却轨道、移动墙转向闪烁、传送带箭头与旋转传送门；没有瞬杀：激光先预警、移动墙先闪烁。
 - 测试：`tests/unit/game/hazards.test.ts` 覆盖 7 类障碍的正碰、失败路径、相位穿越、护盾吸收、爆破清除、传送门出口被占/无出口/冷却与确定性；`tests/unit/game/levels/validate.test.ts` 覆盖传送门配对与危险物校验。
 - 本分项未包含：收缩墙/辐射环（不在当前 M3 任务清单）、第 2–3 章关卡与触控；道具生成与 9 种效果由 M3 道具分项接入（docs/05 §12）。
@@ -164,6 +164,14 @@ interface RadiationDef {
 - 校验：`validateLevel()` 用解析后的修正器判断 BFS 是否允许跨边界，`modifiers: ['wrap']` 与 `wrap: true` 等价。
 - 渲染：`wrap` 关卡边界改为流动虚线光带；蛇头跨边界或传送时关闭插值，避免跨屏拖影。`darkness` 用 even-odd 遮罩挖出半径 4 格圆，并叠加羽化渐变与蛇头光圈。
 - 测试：`tests/unit/game/modifiers.test.ts` 覆盖四方向环绕、身体不环绕、封闭边界、环绕落点为墙、环绕落点为传送门、环绕自撞、纯函数 `advanceSnake(..., wrap)`、校验器跨边界可达性、darkness 开关/别名、快照确定性与非法 modifier 拒绝。
+
+### 2.13 M3 实现状态（生成器分项）
+
+- 代码：`src/game/systems/spawner.ts`（纯 TS，无 DOM/React/时钟）。对外提供 `isFairSpawnCell()`、`listFairSpawnCells()`、`findPowerUpSpawnCell()`、`generateHazardLayout()` 与单类包装 `generateMineLayout()` / `generateMovingBlockLayout()`。
+- 数据：`LevelDef.hazardLayout = { mines?, movingBlocks? }`，schema 上限分别为 `MAX_MINES_PER_BOARD = 12`、`MAX_MOVING_BLOCKS = 6`；显式 `LevelDef.hazards` 与程序化布局可同时存在，校验器合并计数。引擎在构造时用独立 Rng 流 `${seed}:${levelId}:hazard-layout` 生成，再与手写 hazards 一起进入 `HazardState`，不会扰动食物/道具的既有随机序列。
+- 公平性：所有候选必须满足 docs/06 §6.1——在界内且不在蛇身、食物、道具、墙体、传送带、传送门、已有危险物上；危险物距出生点 > 3 格、距蛇头 ≥ 3 格、不在正前方 2 格；地雷距食物 ≥ 2。移动墙按整段扫掠带逐格检查，而不是只看起点。放置后以 BFS 验证蛇头仍能到达至少一个食物，堵死通道的候选会被丢弃并重抽。
+- 确定性：候选按行优先枚举，只有通过静态公平过滤的候选才进入 `Rng.int` 抽取；同一 seed + 同一关卡上下文得到逐字段相同的 `MineHazardDef[]` / `MovingBlockHazardDef[]`。
+- 测试：`tests/unit/game/spawner.test.ts` 13 条，覆盖同 seed 同布局、独立 Rng 流、数量上限、地雷/移动墙非法格与出生点半径、整段扫掠带公平、堵死唯一通路时返回空布局、道具公平位置/force/无空格、引擎集成确定性与单类包装；`tests/unit/game/levels/validate.test.ts` 覆盖生成数量计入上限。
 
 ## 3. 敌人
 
