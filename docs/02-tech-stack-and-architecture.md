@@ -305,6 +305,8 @@ flowchart LR
 - 键盘与触控共享同一套方向枚举，保证行为一致。
 - 暂停/继续/重开走 `engine.pause()/resume()/restart()`，不经过输入缓冲。
 
+**M3 触控实现**：`src/game/input/touch.ts` 的 `TouchSwipe` 是纯 TS 手势识别器（无 DOM），一次手势最多产生一个方向；主轴判定，45° 平局取横向，滑动距离恰好 24px 即触发。`src/app/shell/useGame.ts` 用 Pointer Events 把识别结果与键盘回调统一到 `pushDirection` → `engine.pushInput`，`src/app/game/VirtualDpad.tsx` 的十字方向键（56px 目标、3×3 网格）调用同一回调。页面层：viewport 禁止缩放，`gesturestart/gesturechange` 与多指 `touchmove` 在 AppShell 中 `preventDefault`，`app-shell` 的 `--safe-*` 内边距处理刘海/底部手势区；横屏且高度 < 520px 时隐藏方向键，保留全屏滑动。
+
 ## 9. 关卡数据流
 
 ```mermaid

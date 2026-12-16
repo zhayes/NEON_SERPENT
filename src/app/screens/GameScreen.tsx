@@ -6,6 +6,7 @@ import { formatElapsed, formatScore, formatSpeed } from '../game/format';
 import { useScreenNavigation } from '../shell/AppShell';
 import { DebugOverlay } from '../shell/DebugOverlay';
 import { PowerUpIcon } from '../game/PowerUpIcon';
+import { VirtualDpad } from '../game/VirtualDpad';
 import { useGame } from '../shell/useGame';
 
 function comboRatio(remainingSec: number): number {
@@ -26,6 +27,7 @@ export function GameScreen() {
     cancelIntro: cancel,
     togglePause,
     restart,
+    pushDirection,
   } = useGame({
     onFinish: finishRun,
     level,
@@ -160,8 +162,8 @@ export function GameScreen() {
           role="application"
           aria-label={
             level
-              ? `${level.name} 棋盘。方向键或 WASD 转向，P 或 Esc 暂停。`
-              : '无尽模式棋盘。方向键或 WASD 转向，P 或 Esc 暂停。'
+              ? `${level.name} 棋盘。方向键或 WASD 转向，也可滑动或使用虚拟方向键；P 或 Esc 暂停。`
+              : '无尽模式棋盘。方向键或 WASD 转向，也可滑动或使用虚拟方向键；P 或 Esc 暂停。'
           }
         />
 
@@ -286,8 +288,11 @@ export function GameScreen() {
 
       {debugStats ? <DebugOverlay stats={debugStats} /> : null}
 
+      <VirtualDpad disabled={introOpen || paused} onDirection={pushDirection} />
+
       <footer className="game__footer">
         <span>方向键 / WASD 转向</span>
+        <span>滑动 / 虚拟方向键</span>
         <span>P / Esc 暂停</span>
         <span>R 重开</span>
       </footer>

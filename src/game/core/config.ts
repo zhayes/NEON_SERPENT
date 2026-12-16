@@ -15,6 +15,9 @@ export const MAX_SPEED_TPS = 20;
 export const MIN_SPEED_TPS = 2;
 export const INPUT_BUFFER_SIZE = 2;
 
+/** docs/02 §8: a touch swipe must travel at least 24 CSS px to become a turn. */
+export const TOUCH_SWIPE_THRESHOLD_PX = 24;
+
 export const COMBO_WINDOW_SEC = 4.5;
 export const COMBO_MAX_MULT = 8;
 

@@ -117,6 +117,8 @@
 
   /* Layout */
   --content-max: 1200px;
+  /* docs/07 §4.3: on-screen direction buttons must stay >= 56 CSS px. */
+  --touch-target: 56px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

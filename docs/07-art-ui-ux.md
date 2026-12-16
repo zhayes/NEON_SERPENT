@@ -161,6 +161,8 @@
 - 竖屏时棋盘在上、控制在下的布局；横屏时控制可隐藏，使用滑动。
 - `100dvh`，`overscroll-behavior: none`，禁用双指缩放（`touch-action: manipulation` 于页面，棋盘 `none`）。
 
+**M3 实现状态**：虚拟方向键为 3×3 十字（`--touch-target: 56px`），竖屏/`pointer: coarse` 显示，横屏高度 < 520px 隐藏并保留全屏滑动；棋盘与方向键均 `touch-action: none`。滑动由 `TouchSwipe` 识别（阈值 24px、主轴、一次手势一个方向），与键盘一起进入长度 2 的输入缓冲。`index.html` 的 viewport 设 `maximum-scale=1, user-scalable=no`，AppShell 额外拦截 `gesturestart`/`gesturechange` 与多指 `touchmove`；安全区沿用 `--safe-top/right/bottom/left` 的 `env(safe-area-inset-*)`，由 `.app-shell` 统一加内边距。
+
 ### 4.4 断点
 
 | 断点 | 布局 |

@@ -1173,12 +1173,91 @@
   box-shadow:
     var(--shadow-panel),
     0 0 36px rgb(var(--cyan-rgb) / 10%);
+  touch-action: none;
 }
 
 .game__canvas {
   width: 100%;
   height: 100%;
   touch-action: none;
+}
+
+/* Touch controls ----------------------------------------------------------- */
+
+.game__touch-controls {
+  display: none;
+  grid-template-columns: repeat(3, var(--touch-target));
+  grid-template-rows: repeat(3, var(--touch-target));
+  gap: var(--space-1);
+  justify-content: center;
+  margin: 0 auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.game__dpad-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel-soft);
+  box-shadow: var(--shadow-panel);
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  line-height: 1;
+  touch-action: none;
+}
+
+.game__dpad-button[data-direction='up'] {
+  grid-area: 1 / 2;
+}
+
+.game__dpad-button[data-direction='left'] {
+  grid-area: 2 / 1;
+}
+
+.game__dpad-button[data-direction='right'] {
+  grid-area: 2 / 3;
+}
+
+.game__dpad-button[data-direction='down'] {
+  grid-area: 3 / 2;
+}
+
+.game__dpad-center {
+  grid-area: 2 / 2;
+  border: var(--border-width) dashed var(--border);
+  border-radius: var(--radius-pill);
+  opacity: 0.55;
+}
+
+.game__dpad-button:active:not(:disabled) {
+  background: var(--surface-active);
+  color: var(--lime);
+  transform: translateY(1px);
+}
+
+.game__dpad-button:disabled {
+  opacity: 0.35;
+}
+
+/* Portrait phones/tablets get the explicit controller; desktop keeps keys. */
+@media (pointer: coarse), (max-width: 1023px) {
+  .game__touch-controls {
+    display: grid;
+  }
+}
+
+/* Landscape already has the swipe path, so keep the board as tall as possible. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .game__touch-controls {
+    display: none;
+  }
 }
 
 .game__overlay {
@@ -1526,6 +1605,10 @@
 }
 
 @media (max-width: 767px) {
+  .screen--game {
+    gap: var(--space-2);
+  }
+
   .hud {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1536,6 +1619,12 @@
 
   .game__board {
     width: min(100%, max(240px, calc((100dvh - 390px) * 4 / 3)));
+  }
+
+  /* The controller is the touch affordance; keyboard hints would push the
+     board off-screen on a 390x844 phone. */
+  .game__footer {
+    display: none;
   }
 
   .result__stats {

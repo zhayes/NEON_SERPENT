@@ -94,6 +94,28 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
     return () => query.removeEventListener('change', sync);
   }, []);
 
+  // docs/07 §4.3: gameplay needs a stable viewport. The viewport meta covers
+  // Chrome/Android, gesture events cover iOS Safari, and multi-touch move is
+  // stopped at the document so a pinch can never scroll or zoom the page.
+  useEffect(() => {
+    const preventGesture = (event: Event): void => event.preventDefault();
+    const preventMultiTouch = (event: TouchEvent): void => {
+      if (event.touches.length > 1) {
+        event.preventDefault();
+      }
+    };
+
+    document.addEventListener('gesturestart', preventGesture, { passive: false });
+    document.addEventListener('gesturechange', preventGesture, { passive: false });
+    document.addEventListener('touchmove', preventMultiTouch, { passive: false });
+
+    return () => {
+      document.removeEventListener('gesturestart', preventGesture);
+      document.removeEventListener('gesturechange', preventGesture);
+      document.removeEventListener('touchmove', preventMultiTouch);
+    };
+  }, []);
+
   const navigate = useCallback((next: ScreenId) => {
     // A plain navigation never carries a level; only startLevel does.
     setSelectedLevelId(null);

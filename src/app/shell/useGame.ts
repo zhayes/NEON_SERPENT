@@ -3,6 +3,7 @@ import { GameEngine } from '@/game/core/engine';
 import { RollingStats } from '@/game/core/debug-stats';
 import type { Direction, FailReason } from '@/game/core/types';
 import { GameRenderer } from '@/game/render/renderer';
+import { TouchSwipe } from '@/game/input/touch';
 import { effectiveComboMultiplier } from '@/game/systems/powerup-system';
 import { readRenderPalette } from '@/app/game/canvas-theme';
 import { installDebugBridge, isDebugOverlayEnabled } from '@/app/game/debug';
@@ -125,6 +126,8 @@ export interface GameControls {
   cancelIntro(): void;
   togglePause(): void;
   restart(): void;
+  /** Shared by the virtual D-pad and the keyboard path; never mutates directly. */
+  pushDirection(direction: Direction): void;
 }
 
 /**
@@ -168,6 +171,12 @@ export function useGame({
 
   const pushHud = useCallback((engine: GameEngine) => {
     setHud(readHud(engine));
+  }, []);
+
+  const pushDirection = useCallback((direction: Direction) => {
+    // `pushInput` already ignores intro/paused/terminal phases, so the D-pad,
+    // swipe and keyboard all pass through the same two-slot buffer.
+    engineRef.current?.pushInput(direction);
   }, []);
 
   const beginIntro = useCallback(() => {
@@ -466,8 +475,54 @@ export function useGame({
 
       if (direction) {
         event.preventDefault();
-        engine.pushInput(direction);
+        pushDirection(direction);
       }
+    };
+
+    // The canvas owns the swipe gesture. Pointer moves/ups live on `window`
+    // so a flick that starts on the board still completes outside it without
+    // pointer capture (which synthetic Playwright events cannot acquire).
+    const swipe = new TouchSwipe();
+    let activePointerId: number | null = null;
+
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) {
+        return;
+      }
+
+      // A second finger is ignored here; the app shell also blocks pinch-zoom.
+      if (activePointerId !== null) {
+        return;
+      }
+
+      activePointerId = event.pointerId;
+      swipe.begin(event.clientX, event.clientY);
+      event.preventDefault();
+    };
+
+    const onPointerMove = (event: PointerEvent): void => {
+      if (event.pointerId !== activePointerId) {
+        return;
+      }
+
+      const direction = swipe.move(event.clientX, event.clientY);
+
+      if (direction) {
+        pushDirection(direction);
+      }
+
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+    };
+
+    const onPointerUp = (event: PointerEvent): void => {
+      if (event.pointerId !== activePointerId) {
+        return;
+      }
+
+      activePointerId = null;
+      swipe.end();
     };
 
     const onVisibilityChange = (): void => {
@@ -487,6 +542,10 @@ export function useGame({
     window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVisibilityChange);
     motionQuery.addEventListener('change', syncMotion);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
     syncMotion();
     resize();
@@ -499,12 +558,26 @@ export function useGame({
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       motionQuery.removeEventListener('change', syncMotion);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       resizeObserver.disconnect();
       uninstallDebugBridge();
       engineRef.current = null;
       rendererRef.current = null;
     };
-  }, [sessionId, debugEnabled, level, pushHud, restart, togglePause, beginIntro, cancelIntro]);
+  }, [
+    sessionId,
+    debugEnabled,
+    level,
+    pushHud,
+    pushDirection,
+    restart,
+    togglePause,
+    beginIntro,
+    cancelIntro,
+  ]);
 
   return {
     canvasRef,
@@ -516,5 +589,6 @@ export function useGame({
     cancelIntro,
     togglePause,
     restart,
+    pushDirection,
   };
 }
