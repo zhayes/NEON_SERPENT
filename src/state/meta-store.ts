@@ -6,13 +6,12 @@
 import {
   SAVE_VERSION,
   createDefaultSave,
-  createDefaultLevelProgress,
-  type LevelProgress,
   type SaveV1,
   type Settings,
   type SkinId,
   type StarCount,
 } from './save-schema';
+import { applyLevelResult, type LevelResult } from './progression';
 import {
   SavePersistence,
   installFlushListeners,
@@ -33,14 +32,8 @@ export interface MetaSnapshot {
   readonly loadStatus: SaveLoadStatus;
 }
 
-export interface LevelResultInput {
+export interface LevelResultInput extends LevelResult {
   readonly levelId: string;
-  readonly stars: number;
-  readonly bestScore: number;
-  readonly bestTimeSec?: number | null;
-  readonly flawless?: boolean;
-  readonly completed?: boolean;
-  readonly playedAt?: string;
 }
 
 export interface RunStatsInput {
@@ -70,10 +63,6 @@ export interface MetaStore {
 export interface MetaStoreOptions extends SavePersistenceOptions {
   /** Browser builds install hidden/beforeunload flush listeners by default. */
   readonly installListeners?: boolean;
-}
-
-function clampStars(value: number): StarCount {
-  return (Number.isFinite(value) ? Math.min(3, Math.max(0, Math.trunc(value))) : 0) as StarCount;
 }
 
 function nonNegativeInt(value: number): number {
@@ -146,36 +135,10 @@ export function createMetaStore(options: MetaStoreOptions = {}): MetaStore {
   };
 
   const recordLevelResult = (input: LevelResultInput): void => {
-    commit((current, now) => {
-      const previous = current.levels[input.levelId] ?? createDefaultLevelProgress();
-      const stars = Math.max(previous.stars, clampStars(input.stars)) as StarCount;
-      const completed = previous.completed || input.completed === true || stars > 0;
-      const score = nonNegativeInt(input.bestScore);
-      const time =
-        input.bestTimeSec !== undefined && input.bestTimeSec !== null
-          ? nonNegativeNumber(input.bestTimeSec)
-          : null;
-      const bestTimeSec =
-        time === null
-          ? previous.bestTimeSec
-          : previous.bestTimeSec === null
-            ? time
-            : Math.min(previous.bestTimeSec, time);
-      const next: LevelProgress = {
-        stars,
-        completed,
-        bestScore: Math.max(previous.bestScore, score),
-        bestTimeSec,
-        flawless: previous.flawless || (completed && input.flawless === true),
-        attempts: previous.attempts + 1,
-        lastPlayedAt: input.playedAt ?? now.toISOString(),
-      };
-
-      return {
-        ...current,
-        levels: { ...current.levels, [input.levelId]: next },
-      };
-    });
+    commit((current, now) => ({
+      ...current,
+      levels: applyLevelResult(current.levels, input.levelId, input, now.toISOString()),
+    }));
   };
 
   const recordRun = (input: RunStatsInput): void => {
@@ -194,8 +157,7 @@ export function createMetaStore(options: MetaStoreOptions = {}): MetaStore {
           deaths: stats.deaths + nonNegativeInt(input.deaths ?? 0),
           bestCombo: Math.max(stats.bestCombo, nonNegativeInt(input.maxCombo)),
           longestSnake: Math.max(stats.longestSnake, nonNegativeInt(input.longestSnake ?? 0)),
-          huntersDestroyed:
-            stats.huntersDestroyed + nonNegativeInt(input.huntersDestroyed ?? 0),
+          huntersDestroyed: stats.huntersDestroyed + nonNegativeInt(input.huntersDestroyed ?? 0),
           bossesDefeated: stats.bossesDefeated + nonNegativeInt(input.bossesDefeated ?? 0),
           endlessBest:
             input.mode === 'endless' ? Math.max(stats.endlessBest, score) : stats.endlessBest,

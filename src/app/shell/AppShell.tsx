@@ -9,10 +9,14 @@ import {
 } from 'react';
 import type { EndlessRunSummary, FinishedRunStats } from '@/app/game/types';
 import { campaignProgressFromSave, getMetaStore } from '@/state/meta-store';
-import { levelProgress, type CampaignProgress } from '../campaign/campaign-catalog';
+import {
+  isLevelUnlocked,
+  levelProgress,
+  type CampaignProgress,
+} from '../campaign/campaign-catalog';
 import { buildCampaignRunResult, type CampaignRunResult } from '../campaign/result-summary';
 import { useMetaStore } from '../state/use-meta-store';
-import { requireLevel } from '@/game/levels/registry';
+import { getLevel, requireLevel } from '@/game/levels/registry';
 import { NeonBackdrop } from './NeonBackdrop';
 import './app-shell.css';
 
@@ -103,6 +107,20 @@ export function AppShell({ initialScreen = 'menu', children }: AppShellProps) {
   }, []);
 
   const startLevel = useCallback((levelId: string) => {
+    const level = getLevel(levelId);
+
+    // Unregistered placeholders and still-locked nodes must never mount a game
+    // screen, even if a caller bypasses the button's disabled state.
+    if (!level) {
+      return;
+    }
+
+    const progress = campaignProgressFromSave(getMetaStore().getState().save);
+
+    if (!isLevelUnlocked(level, progress)) {
+      return;
+    }
+
     setLastResult(null);
     setLastCampaignResult(null);
     setSelectedLevelId(levelId);

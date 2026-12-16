@@ -149,3 +149,24 @@ test('failure supports Tab to the chapter action and Enter to retry', async ({ p
   await expect(page.getByTestId('screen-game')).toBeVisible();
   await expect(page.getByTestId('screen-result')).toHaveCount(0);
 });
+
+test('unlock progress survives a full page reload', async ({ page }) => {
+  await openLevel(page);
+  await page.evaluate(() => window.__NEON__?.debug.completeLevel());
+  await expect(page.getByTestId('screen-result')).toHaveAttribute('data-outcome', 'complete');
+
+  // Wait for the debounced save v1 write instead of sleeping a fixed duration.
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('neon-snake.save.v1')))
+    .toContain('"1-1"');
+
+  await page.reload();
+  await page.getByRole('button', { name: /战役 \/ CAMPAIGN/ }).click();
+  await expect(page.getByTestId('screen-campaign')).toBeVisible();
+
+  await expect(page.getByTestId('level-node-1-1')).toContainText('3 / 3 星');
+  await expect(page.getByTestId('level-node-1-2')).toBeEnabled();
+  await expect(page.getByTestId('level-node-1-2')).toHaveAttribute('data-locked', 'false');
+  // Chapter 2 still needs all six chapter-1 clears, even after a reload.
+  await expect(page.getByTestId('chapter-tab-2')).toHaveAttribute('data-locked', 'true');
+});

@@ -1,6 +1,6 @@
 # 04 关卡与战役
 
-> 状态：已定稿 ｜ 最后更新：2026-12-15
+> 状态：已定稿 ｜ 最后更新：2026-12-16
 > 本文的关卡表是数值源真相；实现时必须同步到 `src/game/levels/definitions/chapterN.ts`。
 
 ## 1. 设计原则
@@ -157,6 +157,8 @@
 - 每章显示 6 个节点，节点读取 `src/game/levels/registry.ts`，不在 UI 复制关卡定义；尚未注册定义的章节显示 6 个锁定占位槽（`待接入`）。
 - 节点信息：编号、中文/英文名、★★★ 图形 + `x / 3 星` 文本、最佳分；锁定时使用虚线边框、锁图标与“锁定”徽标。
 - 1-1 始终为入口；其余关卡要求同章前一关 ★ ≥ 1，章节要求上一章 6 关全部 ★ ≥ 1。当前进度来自存档 v1（`src/state`），`AppShell` 通过 `campaignProgressFromSave` 投影为只读 `CampaignProgress`；地图、结算与暂停返回共用同一份存档投影，不在 UI 内复制第二份可变状态。
+- 锁定判定只在 `src/state/progression.ts` 的纯函数中实现：`isLevelUnlocked` / `isChapterUnlocked` 接收关卡元数据与星级投影，`mergeLevelProgress` / `applyLevelResult` 负责把结算写回存档。战役地图与结算页都经 `src/app/campaign/campaign-catalog.ts` 调用同一规则，避免两边解锁状态矛盾。
+- 未注册定义的章节仍显示 6 个 `待接入` 占位节点，保持 `disabled`，`AppShell.startLevel` 也会拒绝未注册或仍锁定的关卡，确保无法绕过 UI 启动。
 - 键盘路径：Tab 聚焦章节标签/已解锁节点，Enter 进入，Esc 返回主菜单；锁定节点使用原生 `disabled` + `aria-disabled`，并在 `aria-label` 中写明关卡名、星级与锁状态。
 - 响应式：≥ 768px 为 3 列节点网格，< 768px 为 2 列，< 480px 为单列；5 个章节标签在 360px 宽度下不产生横向滚动。
 
@@ -175,6 +177,7 @@
 - 战役暂停浮层保留「继续 / 重开 / 返回菜单」，并仅在战役模式追加「返回章节 / CHAPTERS」；无尽模式不显示该按钮，行为不变。
 - `tests/e2e/campaign-flow.spec.ts` 在 1280×720 覆盖完整路径：主菜单 → 战役 → 1-1 开场卡 → 3-2-1 倒计时 → playing → 暂停浮层 → 返回章节 → 返回主菜单。
 - 冒烟同时断言：清关 1-1 之前 1-2 保持锁定；返回主菜单后 `screen-game` 与 `game-canvas` 已卸载；全程无 console error / warning。
+- `tests/e2e/campaign.spec.ts` 用六关全清的存档断言第 2 章入口解锁，同时六个未注册节点仍为 `disabled` 的 `待接入` 占位；`tests/e2e/result.spec.ts` 断言刷新后 1-2 解锁状态保留。
 
 ## 10. 最终 Boss：奇点核心
 

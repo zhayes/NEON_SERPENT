@@ -5,4 +5,5 @@
 export * from './save-schema';
 export * from './migrations';
 export * from './persistence';
+export * from './progression';
 export * from './meta-store';

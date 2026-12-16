@@ -122,3 +122,42 @@ for (const viewport of [
     await expect(page.getByTestId('level-node-1-1')).toBeVisible();
   });
 }
+
+test('all six chapter-1 clears unlock chapter 2 while unregistered nodes stay disabled', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const levels = Object.fromEntries(
+      Array.from({ length: 6 }, (_, offset) => [
+        `1-${offset + 1}`,
+        { stars: 1, completed: true, bestScore: 100 + offset, attempts: 1 },
+      ]),
+    );
+
+    // Minimal v1 payload: every omitted field is filled by the Zod defaults.
+    localStorage.setItem('neon-snake.save.v1', JSON.stringify({ version: 1, levels }));
+  });
+  await openCampaign(page);
+
+  await expect(page.getByTestId('chapter-tab-2')).toHaveAttribute('data-locked', 'false');
+  await expect(page.getByTestId('chapter-tab-3')).toHaveAttribute('data-locked', 'true');
+
+  await page.getByTestId('chapter-tab-2').click();
+  await expect(page.getByTestId('chapter-tab-2')).toHaveAttribute('aria-pressed', 'true');
+
+  for (let index = 1; index <= 6; index += 1) {
+    const placeholder = page.getByTestId(`level-node-2-${index}`);
+
+    await expect(placeholder).toBeDisabled();
+    await expect(placeholder).toHaveAttribute('data-defined', 'false');
+    await expect(placeholder).toContainText('待接入');
+  }
+
+  // A disabled placeholder is not launchable from the map.
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('[data-testid="level-node-2-1"]')?.click();
+  });
+  await expect(page.getByTestId('screen-campaign')).toBeVisible();
+  await expect(page.getByTestId('screen-game')).toHaveCount(0);
+});

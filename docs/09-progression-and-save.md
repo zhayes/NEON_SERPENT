@@ -1,6 +1,6 @@
 # 09 进度、解锁与存档
 
-> 状态：已定稿 ｜ 最后更新：2026-12-15
+> 状态：已定稿 ｜ 最后更新：2026-12-16
 > 所有数据仅保存在本地浏览器；没有账号、没有云同步、没有遥测。
 
 ## 1. 进度结构
@@ -18,6 +18,8 @@ flowchart TD
 - 章节解锁：上一章 6 关全部至少 ★。
 - 星级不影响继续游玩；只影响皮肤与成就。
 - 最佳分、最佳时间、无伤标记按关卡记录。
+- 解锁规则只存在于 `src/state/progression.ts` 的纯函数（`isLevelUnlocked` / `isChapterUnlocked` / `mergeLevelProgress` / `applyLevelResult`）；战役地图、结算页与存档写入都从这里派生，不各自复制规则。
+- 重复通关或更低星级只更新尝试次数，不回退已有星级、最佳分、最佳时间、无伤标记或解锁状态；0 星失败不解锁下一关。
 
 ## 2. 皮肤与外观
 
@@ -302,6 +304,7 @@ const migrations: Record<number, (old: unknown) => unknown> = {
 | `src/state/save-schema.ts` | `SaveV1Schema`、字段默认值/越界修正、三个 storage key 与 500ms 常量 |
 | `src/state/migrations.ts` | `migrations[from]` 逐版本执行；v0→v1 骨架；缺步/跳版直接抛 `MissingMigrationError` |
 | `src/state/persistence.ts` | 读取、`.corrupt` / `.future` 备份、防抖写入、hidden/beforeunload flush、内存降级 |
+| `src/state/progression.ts` | 纯函数解锁与进度合并规则；关卡元数据由调用方注入，不依赖 React/DOM/存储 |
 | `src/state/meta-store.ts` | 面向 React 的框架无关元状态：设置、关卡进度、统计；`campaignProgressFromSave` 投影 |
 
 - 键名固定为 `neon-snake.save.v1`、`neon-snake.save.corrupt`、`neon-snake.save.future`。
@@ -339,6 +342,8 @@ const migrations: Record<number, (old: unknown) => unknown> = {
 
 - 新档初始化：字段齐全、版本 1、默认设置正确。
 - 关卡结算：星级、最佳分、最佳时间、无伤标记正确写入。
+- 解锁纯函数：首次通关解锁下一关；低星重打与 0 星失败不回退；6 关全通解锁下一章；未注册章节保持锁定。
+- 刷新后解锁：写入存档后重新读取，`isLevelUnlocked` / 战役地图仍给出相同锁定状态。
 - 章节解锁：前一章 6 关 ★≥1 才解锁下一章。
 - 皮肤解锁：总星数阈值正确；未解锁不可选。
 - 成就：条件达成只解锁一次；读档不重复弹 Toast。

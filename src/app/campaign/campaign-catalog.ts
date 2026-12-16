@@ -11,9 +11,16 @@ import { campaignLevels } from '@/game/levels/definitions';
 import { levelRegistry } from '@/game/levels/registry';
 import type { LevelDef } from '@/game/levels/schema';
 import type { StarCount } from '@/game/systems/star-rating';
+import {
+  LEVELS_PER_CHAPTER,
+  isChapterUnlocked as progressionIsChapterUnlocked,
+  isLevelUnlocked as progressionIsLevelUnlocked,
+  type ProgressionLevel,
+} from '@/state/progression';
+
+export { LEVELS_PER_CHAPTER };
 
 export const CHAPTER_COUNT = 5;
-export const LEVELS_PER_CHAPTER = 6;
 
 export interface ChapterMeta {
   readonly number: number;
@@ -88,26 +95,16 @@ export function levelProgress(progress: CampaignProgress, levelId: string): Leve
 }
 
 /**
- * A chapter opens only after all six levels of the previous chapter earned at
- * least one star (docs/04 §9). Missing definitions count as not completed, so
- * unregistered chapters stay locked.
+ * Thin registry-bound adapters over the shared pure rules in
+ * `src/state/progression.ts`. The save projection, campaign map and result
+ * screen all call these same predicates, so their lock states cannot diverge.
  */
 export function isChapterUnlocked(
   chapter: number,
   progress: CampaignProgress,
-  levels: readonly LevelDef[] = levelRegistry.listLevels(),
+  levels: readonly ProgressionLevel[] = levelRegistry.listLevels(),
 ): boolean {
-  if (chapter <= 1) {
-    return true;
-  }
-
-  const previous = levels.filter((level) => level.chapter === chapter - 1);
-
-  if (previous.length < LEVELS_PER_CHAPTER) {
-    return false;
-  }
-
-  return previous.every((level) => levelProgress(progress, level.id).stars >= 1);
+  return progressionIsChapterUnlocked(chapter, progress, levels);
 }
 
 /**
@@ -117,21 +114,9 @@ export function isChapterUnlocked(
 export function isLevelUnlocked(
   level: LevelDef,
   progress: CampaignProgress,
-  levels: readonly LevelDef[] = levelRegistry.listLevels(),
+  levels: readonly ProgressionLevel[] = levelRegistry.listLevels(),
 ): boolean {
-  if (!isChapterUnlocked(level.chapter, progress, levels)) {
-    return false;
-  }
-
-  if (level.index <= 1) {
-    return true;
-  }
-
-  const previous = levels.find(
-    (candidate) => candidate.chapter === level.chapter && candidate.index === level.index - 1,
-  );
-
-  return previous ? levelProgress(progress, previous.id).stars >= 1 : false;
+  return progressionIsLevelUnlocked(level, progress, levels);
 }
 
 /**

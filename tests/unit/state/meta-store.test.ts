@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  campaignProgressFromSave,
-  createMetaStore,
-} from '@/state/meta-store';
+import { campaignProgressFromSave, createMetaStore } from '@/state/meta-store';
 import { createMemoryStorage } from '@/state/persistence';
-import { listCampaignNodes } from '@/app/campaign/campaign-catalog';
+import { isChapterUnlocked, listCampaignNodes } from '@/app/campaign/campaign-catalog';
 
 const NOW = new Date('2026-12-11T08:00:00.000Z');
 const LATER = new Date('2026-12-11T09:30:00.000Z');
@@ -145,6 +142,47 @@ describe('meta store', () => {
     expect(nodes[0]).toMatchObject({ id: '1-1', stars: 1, bestScore: 320 });
     expect(nodes[1]).toMatchObject({ id: '1-2', unlocked: true });
     expect(nodes[2]).toMatchObject({ id: '1-3', unlocked: false });
+  });
+
+  it('keeps chapter 2 locked until all six chapter-1 clears survive a reload', () => {
+    const storage = createMemoryStorage();
+    const first = createMetaStore({
+      storage,
+      now: () => NOW,
+      installListeners: false,
+    });
+
+    for (let index = 1; index <= 6; index += 1) {
+      first.recordLevelResult({
+        levelId: `1-${index}`,
+        stars: 1,
+        bestScore: 300 + index,
+        bestTimeSec: 30 + index,
+        playedAt: NOW.toISOString(),
+      });
+
+      if (index < 6) {
+        const partial = campaignProgressFromSave(first.getState().save);
+
+        expect(isChapterUnlocked(2, partial)).toBe(false);
+      }
+    }
+
+    expect(first.flush()).toBe(true);
+
+    const reloaded = createMetaStore({
+      storage,
+      now: () => LATER,
+      installListeners: false,
+    });
+    const progress = campaignProgressFromSave(reloaded.getState().save);
+
+    expect(isChapterUnlocked(2, progress)).toBe(true);
+    // Chapter 2 has no registered definitions yet: six disabled placeholders.
+    expect(listCampaignNodes(2, progress)).toHaveLength(6);
+    expect(
+      listCampaignNodes(2, progress).every((node) => !node.unlocked && !node.hasDefinition),
+    ).toBe(true);
   });
 
   it('keeps endless and daily bests separate while accumulating stats', () => {
