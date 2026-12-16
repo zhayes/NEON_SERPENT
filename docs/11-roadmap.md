@@ -139,14 +139,14 @@ flowchart LR
 
 - [x] 障碍：静态墙、相位墙、地雷、激光、移动墙、传送带、传送门（`hazard-system` + 关卡数据 + 碰撞矩阵测试）。
 - [x] 修正器：wrap、darkness（`LevelDef.modifiers` + 引擎边界/传送门矩阵 + darkness 渲染遮罩 + 18 条单元测试）。
-- [x] 道具：9 种全部实现（含 HUD 计时、图标、交互矩阵）——M3 道具分项，37 条单测。
+- [x] 道具：9 种全部实现（含 HUD 计时、图标、交互矩阵）——M3 道具分项，44 条单测（含拾取顺序与障碍交互）。
 - [x] 生成器：道具生成、公平性约束、地雷/移动墙布局（`spawner.ts` + `LevelDef.hazardLayout` + 13 条单测）。
 - [x] 第 2 章（6 关）+ 第 3 章（6 关）：`chapter2.ts` / `chapter3.ts` 各 6 关，24×18 数据驱动地图，注册进 `campaignLevels`，每关均有 headless 完成性测试。
 - [x] 触控：滑动 + 虚拟方向键；`touch-action` 与安全区（`src/game/input/touch.ts` 纯手势识别、`VirtualDpad`、Pointer Events 与键盘共用 `engine.pushInput`）。
 - [x] 音效占位：WebAudio 程序化骨架（`sound-map` + `AudioEngine` + `synth`），已接吃/受伤/道具/关卡完成/失败 5 类关键事件；首次 pointer/key 解锁、音量与静音走存档 v1 持久化；`sound-map` 5 条 + `AudioEngine` 5 条 + 持久化 1 条单测。
-- [x] 测试：障碍碰撞矩阵、道具交互、关卡完成性、传送门边界。障碍 19 条、道具 37 条、修正器 18 条、触控 8 条、第 2–3 章每关 headless 完成性测试均已接入；移动端 390×844 的 Playwright 触控路径（滑动阈值 / 虚拟方向键 / 无滚动缩放）由 `tests/e2e/touch.spec.ts` 覆盖；`npm run verify` 360 tests 全绿。
+- [x] 测试：障碍碰撞矩阵、道具交互、关卡完成性、传送门边界。横向测试由 `tests/unit/game/hazard-matrix.test.ts`（36 条：普通/相位/护盾/相位+护盾/无敌帧 × 7 类伤害源，含最后一心失败）、`tests/unit/game/portals.test.ts`（13 条：双向穿入穿出、出口被墙/被蛇身占据、无出口、0.3s 冷却与再入、身体跟随、wrap 与相位组合）与 `tests/unit/game/powerups.test.ts`（44 条：9 种道具、拾取顺序、激光/相位墙交互）覆盖；第 2–3 章 12 关各有 headless 完成性测试，并补充两章最后一心失败路径。移动端 390×844 的 Playwright 触控路径（滑动阈值 / 虚拟方向键 / 无滚动缩放）由 `tests/e2e/touch.spec.ts` 覆盖；`npm run verify` 418 tests 全绿。
 
-> M3 进度：障碍与修正器分项、9 种道具分项、生成器分项、第 2–3 章 12 关分项、触控分项已完成。第 2–3 章全部注册进 `campaignLevels` 并通过 `validate:levels`；每关有 headless 完成性测试（360 tests 全绿），关卡表与 docs/04 同步。音效占位已完成（M3 骨架，非 M6 全量音乐）；横向关卡测试（含手机完成 2-2/3-3）仍待后续分项。
+> M3 进度：障碍与修正器分项、9 种道具分项、生成器分项、第 2–3 章 12 关分项、触控分项、音效占位与横向测试分项均已完成。第 2–3 章全部注册进 `campaignLevels` 并通过 `validate:levels`；每关有 headless 完成性测试与失败路径，关卡表与 docs/04 同步；`npm run verify` 418 tests 全绿。手机端完整手测通关 2-2/3-3 仍列在 docs/04 §14 手测清单，自动化层已分别覆盖触控输入路径与关卡完成性。
 
 ### 验收
 
@@ -290,7 +290,7 @@ flowchart LR
 | M0 | 完成 | 工程、设计令牌、主菜单与冒烟测试就绪 |
 | M1 | 完成 | 无尽模式可玩；Canvas/HUD/键盘/暂停/结算/内存最高分与调试面板均已接入 |
 | M2 | 完成 | 关卡数据层、`validate:levels` 校验器、目标系统、星级计算、第 1 章 6 关完成性测试、关卡选择界面、开场卡 + 3-2-1 倒计时、战役结算界面、存档 v1（Zod/迁移/防抖/损坏回退）、关卡/章节解锁纯函数接入存档（`src/state/progression.ts`，含刷新后解锁 e2e）与战役流程 Playwright 冒烟均已完成 |
-| M3 | 进行中 | 障碍分项完成（7 类障碍、相位/护盾/爆破矩阵、传送门校验、19 条测试）；修正器分项完成（`wrap`/`darkness` 数据驱动、只头环绕、与传送门/墙同 tick 结算、暗区遮罩、18 条测试）；9 种道具分项完成；第 2–3 章 12 关完成（`chapter2.ts` / `chapter3.ts`、`validate:levels`、每关 headless 完成性测试）；触控分项完成（滑动 24px + 虚拟方向键、Pointer Events 共用输入缓冲、`touch-action`/viewport/手势拦截与安全区、8 条单测 + 390×844 Playwright 路径）；音效占位完成（`sound-map` 5 条 / `AudioEngine` 5 条 / 设置持久化 1 条，首次交互解锁、音量与静音持久化） |
+| M3 | 完成 | 障碍分项完成（7 类障碍、相位/护盾/爆破矩阵、传送门校验、19 条 hazards + 36 条碰撞矩阵 + 13 条传送门边界）；修正器分项完成（`wrap`/`darkness` 数据驱动、只头环绕、与传送门/墙同 tick 结算、暗区遮罩、18 条测试）；9 种道具分项完成（44 条）；生成器 13 条；第 2–3 章 12 关完成（`chapter2.ts` / `chapter3.ts`、`validate:levels`、每关 headless 完成性测试 + 两章失败路径）；触控分项完成（滑动 24px + 虚拟方向键、Pointer Events 共用输入缓冲、`touch-action`/viewport/手势拦截与安全区、8 条单测 + 390×844 Playwright 路径）；音效占位完成（`sound-map` 5 条 / `AudioEngine` 5 条 / 设置持久化 1 条，首次交互解锁、音量与静音持久化）。手机完整手测通关 2-2/3-3 仍列 docs/04 手测清单 |
 | M4 | 未开始 | — |
 | M5 | 未开始 | — |
 | M6 | 未开始 | — |

@@ -154,7 +154,7 @@ interface RadiationDef {
 - 碰撞：`contactAt()` 返回 `phasePassable` 与 `DamageCause`；相位优先忽略可穿危险，护盾随后吸收一次并给 1.0s 无敌，静态墙/边界/自身仍走护盾结算（docs/05 §6）。
 - 公平性：危险物布局生成器已接入 `LevelDef.hazardLayout`（见 §2.13）；校验器仍强制传送门成对、危险物距出生点 > 3 格、激光/移动墙行程在界内且不与固定实体重叠。道具生成器按 docs/05 §4 接入（白名单/权重/距蛇头 ≥3/不在正前方 2 格/同屏 2 个）。
 - 渲染：`src/game/render/renderer.ts` 绘制墙体、虚线相位墙、地雷脉冲、激光预警细线/激活光束/冷却轨道、移动墙转向闪烁、传送带箭头与旋转传送门；没有瞬杀：激光先预警、移动墙先闪烁。
-- 测试：`tests/unit/game/hazards.test.ts` 覆盖 7 类障碍的正碰、失败路径、相位穿越、护盾吸收、爆破清除、传送门出口被占/无出口/冷却与确定性；`tests/unit/game/levels/validate.test.ts` 覆盖传送门配对与危险物校验。
+- 测试：`tests/unit/game/hazards.test.ts` 覆盖 7 类障碍的正碰、失败路径、相位穿越、护盾吸收、爆破清除、传送门出口被占/无出口/冷却与确定性；`tests/unit/game/hazard-matrix.test.ts` 用 36 条表驱动用例覆盖普通/相位/护盾/相位+护盾/无敌帧 × 静态墙/相位墙/地雷/激活激光/移动墙/自身/封闭边界，并验证最后一心失败；`tests/unit/game/portals.test.ts` 覆盖双向穿入穿出、出口被墙/被蛇身占据、无出口、0.3s 冷却与再入、身体跟随及 wrap/相位组合；`tests/unit/game/levels/validate.test.ts` 覆盖传送门配对与危险物校验。
 - 输入/触控：玩家可用键盘、棋盘滑动或虚拟方向键操作；三条路径都经 `pushDirection` → `engine.pushInput` 进入同一长度 2 缓冲，触控不会绕过 tick 或直接改写方向（`src/game/input/touch.ts`、`src/app/game/VirtualDpad.tsx`）。
 - 本分项未包含：收缩墙/辐射环（不在当前 M3 任务清单）；道具生成与 9 种效果由 M3 道具分项接入（docs/05 §12），第 2–3 章关卡由本章 §2.14 的独立分项接入。
 
@@ -375,4 +375,4 @@ flowchart LR
 - 9 种道具已全部接入引擎：`GameState.powerUps` 为场上拾取物，`GameState.effects` 增加 surge / slow / magnet / multiplier 计时，与既有 phase / shield 共用 `powerup-system.ts` 的刷新与过期规则。
 - 相位结束推出按 docs/05 §3.4 实现：若头部仍在相位墙/移动墙内，沿当前方向找到第一个空格并移动头部，不结算伤害；无方向空格时用固定顺序 BFS 找最近空格。
 - 拾取顺序仍在危险物碰撞之后、食物结算同 tick；生成器不会把道具放在危险物/食物/蛇身/正前方 2 格或蛇头 3 格内，因此不会出现“刚拾取就被瞬杀”的组合。
-- 交互矩阵仍以 docs/05 §6 为准：相位先忽略可穿危险，护盾再吸收一次，静态墙/边界/自身消耗护盾；护盾吸收不清连击。测试见 `tests/unit/game/powerups.test.ts`（37 条）。
+- 交互矩阵仍以 docs/05 §6 为准：相位先忽略可穿危险，护盾再吸收一次，静态墙/边界/自身消耗护盾；护盾吸收不清连击。测试见 `tests/unit/game/powerups.test.ts`（44 条）与 `tests/unit/game/hazard-matrix.test.ts`（36 条）。

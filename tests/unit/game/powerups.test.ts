@@ -377,6 +377,30 @@ describe('phase and shield through the pickup path', () => {
     expect(engine.state.effects.shieldUntilSec).toBe(0);
   });
 
+  it('uses the one-second post-shield invulnerability to survive consecutive hazards', () => {
+    const engine = start(makeLevel({}, { '13,9': 'M', '14,9': 'M' }));
+    engine.debug.grantPowerUp('shield');
+
+    engine.tick();
+    expect(engine.state.hearts).toBe(3);
+    expect(engine.state.effects.shieldUntilSec).toBe(0);
+    expect(engine.state.snake.invulnUntilSec).toBeGreaterThan(engine.state.timeSec + 0.9);
+    expect(engine.drainEvents()).toContainEqual({
+      type: 'snake:shielded',
+      cause: 'obstacle',
+      heartsLeft: 3,
+    });
+
+    engine.tick();
+    engine.tick();
+
+    const events = engine.drainEvents();
+
+    expect(engine.state.hearts).toBe(3);
+    expect(events.some((event) => event.type === 'snake:damaged')).toBe(false);
+    expect(events.some((event) => event.type === 'snake:shielded')).toBe(false);
+  });
+
   it('phase + shield still spends the shield on a static wall', () => {
     const engine = start(makeLevel({}, { '13,9': '#' }));
     engine.debug.grantPowerUp('phase');
@@ -542,6 +566,105 @@ describe('multiplier', () => {
     engine.tick();
     expect(engine.state.combo.multiplier).toBe(8);
     expect(effectiveComboMultiplier(8, engine.state.effects, engine.state.timeSec)).toBe(8);
+  });
+});
+
+describe('pickup path interactions', () => {
+  it.each(['trim', 'blast', 'lucky'] as const)(
+    'applies the instant %s effect when collected from the board',
+    (id) => {
+      const engine = start();
+      const head = headOf(engine);
+      const pickupCell = { x: head.x + 1, y: head.y };
+
+      engine.placePowerUp(id, pickupCell);
+      engine.tick();
+
+      const events = engine.drainEvents();
+
+      expect(events).toContainEqual({
+        type: 'powerup:collected',
+        id,
+        cell: pickupCell,
+      });
+
+      if (id === 'trim') {
+        expect(engine.state.snake.cells).toHaveLength(3);
+        expect(engine.state.score).toBe(TRIM_SCORE);
+      } else if (id === 'blast') {
+        expect(events).toContainEqual({
+          type: 'powerup:blast',
+          center: pickupCell,
+          removed: 0,
+        });
+      } else {
+        expect(engine.state.foods).toHaveLength(5);
+        expect(events).toContainEqual(expect.objectContaining({ type: 'powerup:lucky' }));
+      }
+    },
+  );
+
+  it('resolves hazard damage before a pickup on the same cell', () => {
+    const engine = start(makeLevel({}, { '13,9': '#' }));
+    engine.placePowerUp('shield', { x: 13, y: 9 });
+
+    engine.tick();
+
+    const events = engine.drainEvents();
+
+    expect(engine.state.hearts).toBe(2);
+    expect(engine.state.powerUps).toHaveLength(1);
+    expect(events.some((event) => event.type === 'powerup:collected')).toBe(false);
+    expect(events).toContainEqual({ type: 'snake:damaged', cause: 'wall', heartsLeft: 2 });
+  });
+
+  it('carries a shield collected on the move into the next tick laser hit', () => {
+    const engine = start(
+      makeLevel({
+        hazards: [
+          {
+            type: 'laser',
+            id: 'pickup-laser',
+            cells: [
+              { x: 14, y: 9 },
+              { x: 15, y: 9 },
+            ],
+            warnSec: 0.75,
+            activeSec: 1.5,
+            cooldownSec: 2,
+            offsetSec: 0.76,
+          },
+        ],
+      }),
+    );
+    const head = headOf(engine);
+    engine.placePowerUp('shield', { x: head.x + 1, y: head.y });
+
+    engine.tick();
+    expect(engine.state.effects.shieldUntilSec).toBeGreaterThan(engine.state.timeSec);
+
+    engine.tick();
+
+    expect(engine.state.hearts).toBe(3);
+    expect(engine.state.effects.shieldUntilSec).toBe(0);
+    expect(engine.drainEvents()).toContainEqual({
+      type: 'snake:shielded',
+      cause: 'obstacle',
+      heartsLeft: 3,
+    });
+  });
+
+  it('carries a phase collected on the move through the next phase wall', () => {
+    const engine = start(makeLevel({}, { '14,9': '=' }));
+    const head = headOf(engine);
+    engine.placePowerUp('phase', { x: head.x + 1, y: head.y });
+
+    engine.tick();
+    engine.tick();
+
+    expect(engine.state.hearts).toBe(3);
+    expect(engine.state.snake.cells[0]).toEqual({ x: 14, y: 9 });
+    expect(engine.state.effects.phaseUntilSec).toBeGreaterThan(engine.state.timeSec);
   });
 });
 

@@ -167,4 +167,21 @@ describe('chapter 2 headless completion', () => {
       });
     },
   );
+
+  it('fails on the last heart instead of completing', () => {
+    const engine = startLevel(findLevel('2-1'));
+
+    for (let heart = 0; heart < 3; heart += 1) {
+      engine.debug.damage('obstacle');
+    }
+
+    const events = engine.drainEvents();
+
+    expect(engine.state.hearts).toBe(0);
+    expect(engine.state.phase).toBe('failed');
+    expect(engine.state.objective.failed).toBe(true);
+    expect(engine.state.objective.failureReason).toBe('hearts');
+    expect(events).toContainEqual({ type: 'level:failed', reason: 'hearts' });
+    expect(events.some((event) => event.type === 'level:complete')).toBe(false);
+  });
 });

@@ -147,6 +147,22 @@ describe('chapter 3 headless completion', () => {
     },
   );
 
+  it('fails the two-heart laser level on the last hit instead of completing', () => {
+    const engine = startLevel(findLevel('3-3'));
+
+    engine.debug.damage('obstacle');
+    engine.debug.damage('obstacle');
+
+    const events = engine.drainEvents();
+
+    expect(engine.state.hearts).toBe(0);
+    expect(engine.state.phase).toBe('failed');
+    expect(engine.state.objective.failed).toBe(true);
+    expect(engine.state.objective.failureReason).toBe('hearts');
+    expect(events).toContainEqual({ type: 'level:failed', reason: 'hearts' });
+    expect(events.some((event) => event.type === 'level:complete')).toBe(false);
+  });
+
   it('3-6 survives 90s with 15 foods and earns three stars', () => {
     const level = findLevel('3-6');
     const run = runLevel(level, 15, 900);

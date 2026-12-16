@@ -108,7 +108,7 @@
 
 - 数据：`src/game/levels/definitions/chapter2.ts` / `chapter3.ts` 各 6 关，24×18 ASCII 由 `map-builder.ts` 从类型化坐标生成；`definitions/index.ts` 将三章合并为 `campaignLevels`，`registry.ts` 在 UI 启动时消费同一份列表。
 - 机制落点：2-1 十字静态墙；2-2 双房间 + 2 对传送门；2-3 四立柱 + 8 颗固定地雷；2-4 环形墙 + 4 对传送门；2-5 4 条 3 格水平移动墙（6s 往返）；2-6 十字迷宫 + 4 颗地雷 + 2 条移动墙；3-1 相位墙迷宫；3-2 3 对传送门 + 6 颗地雷；3-3 4 条激光（0.75s / 1.5s / 2.0s 周期，互相错相）；3-4 6 段传送带（18 格，四方向）；3-5 `darkness` + 6 颗地雷；3-6 相位墙 + 2 条激光 + 6 颗地雷的 90s 生存关。
-- 完成性测试：`tests/integration/campaign/chapter2.test.ts` / `chapter3.test.ts` 使用同一套 headless 路线（地图中央 9×7 无危险环）逐关注入食物、真实 tick 推进并断言 `level:complete`；每关另有机制数据断言（传送门对数、地雷数、移动墙数量/周期、激光参数、传送带方向、darkness 修正器）。
+- 完成性测试：`tests/integration/campaign/chapter2.test.ts` / `chapter3.test.ts` 使用同一套 headless 路线（地图中央 9×7 无危险环）逐关注入食物、真实 tick 推进并断言 `level:complete` 与 3 星；每关另有机制数据断言（传送门对数、地雷数、移动墙数量/周期、激光参数、传送带方向、darkness 修正器），并各补一条最后一心失败路径（`level:failed` + `failureReason: hearts`，不得误发 `level:complete`）。
 - 星级：收集关在 par 内无伤完成；3-6 收集 15 个食物并存活 90s，均断言 3 星。关卡表与 `chapterN.ts` 的 id、名称、目标、par、生命、速度、道具白名单一致。
 
 ## 7. 第四章：猎杀协议（4-1 ~ 4-6）
@@ -402,5 +402,5 @@ M3 障碍分项已追加并通过测试（第 1 章数据不使用这些字段�
 - [ ] 每关都有一条“最短完成路线”记录在测试注释里。
 - [ ] 新机制在关卡内有一次安全展示（低速、无干扰）。
 - [ ] HUD 正确显示目标、生命、限时、道具计时。
-- [ ] 移动端触控完成同一关卡（触控输入路径——24px 滑动、虚拟方向键与键盘共用 `pushInput`——已由 `tests/e2e/touch.spec.ts` 在 390×844 覆盖；2-2/3-3 的手机通关验收仍待横向关卡测试分项）。
+- [ ] 移动端触控完成同一关卡（触控输入路径——24px 滑动、虚拟方向键与键盘共用 `pushInput`——已由 `tests/e2e/touch.spec.ts` 在 390×844 覆盖；2-2/3-3 的 headless 完成性已覆盖，完整手机手测通关仍待执行）。
 - [ ] 关卡表与 `chapterN.ts` 数值一致（可用脚本 diff）。
