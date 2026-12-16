@@ -255,4 +255,5 @@ effectiveSpeed = clamp(base + ramp + external,
 - **同类叠加**：所有计时道具拾取时刷新为完整时长，不累加；护盾刷新 45s 但层数保持 1；立即类可连续触发。护盾吸收伤害时清盾、给 1.0s 无敌、不打断连击；相位与护盾同时存在时先由相位忽略可穿伤害，护盾留到下一次不可穿伤害。
 - **HUD 与可读性**：`GameScreen` 左下显示最多 4 个计时道具（图标 + 中文名 + 向上取整秒数 + 进度条），护盾单独显示在生命旁；`PowerUpIcon` 用形状、颜色和字母（S / SL / M / P / T / SH / ×2 / B / L）三重编码，色盲模式不依赖颜色。剩余 ≤1.5s 时闪烁。棋盘上的道具同样按 `POWERUPS.shape` 绘制，最后 3s 闪烁。
 - **事件**：新增 `powerup:spawned` / `powerup:collected` / `powerup:expired` / `powerup:ended` / `powerup:blast` / `powerup:lucky`，渲染器已消费；音频层后续只需订阅这些事件（本分项不接入 WebAudio）。
-- **测试**：`tests/unit/game/powerups.test.ts` 共 37 条，覆盖 9 种道具的目录/权重、拾取、计时、刷新、结束、HUD timer、加速/减速、磁铁不穿墙且不吸残片不自动拾取、相位/护盾/受伤矩阵、相位结束推出、剪断 growth 优先与最小长度、爆破地雷/移动墙/空范围、幸运数量/距离/8 上限/无空格、倍率 ×2 与 16 上限、生成器白名单/公平位置/同屏上限/关闭。`npm run verify` 全绿（320 tests，含生成器 13 条）。
+- **关卡接入**：第 2–3 章 12 关的 `availablePowerUps` 与 §10 总表逐行一致；2-1 / 3-2 等关卡使用 `powerUpSpawn: { minSec: 12, maxSec: 18 }`，生成器与本文 §4 的公平位置规则相同。
+- **测试**：`tests/unit/game/powerups.test.ts` 共 37 条，覆盖 9 种道具的目录/权重、拾取、计时、刷新、结束、HUD timer、加速/减速、磁铁不穿墙且不吸残片不自动拾取、相位/护盾/受伤矩阵、相位结束推出、剪断 growth 优先与最小长度、爆破地雷/移动墙/空范围、幸运数量/距离/8 上限/无空格、倍率 ×2 与 16 上限、生成器白名单/公平位置/同屏上限/关闭。第 2–3 章关卡白名单由 `tests/integration/campaign/chapter2.test.ts` / `chapter3.test.ts` 断言；`npm run verify` 全绿（341 tests，含生成器 13 条与 12 关完成性测试）。

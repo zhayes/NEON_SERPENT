@@ -123,7 +123,7 @@ for (const viewport of [
   });
 }
 
-test('all six chapter-1 clears unlock chapter 2 while unregistered nodes stay disabled', async ({
+test('all six chapter-1 clears unlock chapter 2 and its first node while later nodes stay locked', async ({
   page,
 }) => {
   await page.goto('/');
@@ -146,18 +146,19 @@ test('all six chapter-1 clears unlock chapter 2 while unregistered nodes stay di
   await page.getByTestId('chapter-tab-2').click();
   await expect(page.getByTestId('chapter-tab-2')).toHaveAttribute('aria-pressed', 'true');
 
-  for (let index = 1; index <= 6; index += 1) {
-    const placeholder = page.getByTestId(`level-node-2-${index}`);
+  await expect(page.getByTestId('level-node-2-1')).toBeEnabled();
+  await expect(page.getByTestId('level-node-2-1')).toContainText('墙之回廊');
+  await expect(page.getByTestId('level-node-2-1')).toHaveAttribute('data-defined', 'true');
 
-    await expect(placeholder).toBeDisabled();
-    await expect(placeholder).toHaveAttribute('data-defined', 'false');
-    await expect(placeholder).toContainText('待接入');
+  for (let index = 2; index <= 6; index += 1) {
+    const locked = page.getByTestId(`level-node-2-${index}`);
+
+    await expect(locked).toBeDisabled();
+    await expect(locked).toHaveAttribute('data-defined', 'true');
+    await expect(locked).not.toContainText('待接入');
   }
 
-  // A disabled placeholder is not launchable from the map.
-  await page.evaluate(() => {
-    document.querySelector<HTMLButtonElement>('[data-testid="level-node-2-1"]')?.click();
-  });
-  await expect(page.getByTestId('screen-campaign')).toBeVisible();
-  await expect(page.getByTestId('screen-game')).toHaveCount(0);
+  await page.getByTestId('level-node-2-1').click();
+  await expect(page.getByTestId('screen-game')).toBeVisible();
+  await expect(page.getByTestId('level-intro')).toBeVisible();
 });

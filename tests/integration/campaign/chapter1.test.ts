@@ -185,7 +185,8 @@ describe('chapter 1 definitions', () => {
 
   it('passes the shared level validator and is exported to the campaign', () => {
     expect(validateLevels(chapter1Levels)).toEqual([]);
-    expect(campaignLevels).toEqual(chapter1Levels);
+    expect(campaignLevels.slice(0, chapter1Levels.length)).toEqual(chapter1Levels);
+    expect(campaignLevels.length).toBeGreaterThan(chapter1Levels.length);
   });
 });
 

@@ -178,11 +178,21 @@ describe('meta store', () => {
     const progress = campaignProgressFromSave(reloaded.getState().save);
 
     expect(isChapterUnlocked(2, progress)).toBe(true);
-    // Chapter 2 has no registered definitions yet: six disabled placeholders.
-    expect(listCampaignNodes(2, progress)).toHaveLength(6);
-    expect(
-      listCampaignNodes(2, progress).every((node) => !node.unlocked && !node.hasDefinition),
-    ).toBe(true);
+    const chapterTwo = listCampaignNodes(2, progress);
+
+    expect(chapterTwo).toHaveLength(6);
+    expect(chapterTwo.every((node) => node.hasDefinition)).toBe(true);
+    expect(chapterTwo.map((node) => node.name)).not.toContain('待接入');
+    // Only the first node of the newly opened chapter is playable; the rest
+    // still require the previous level's first star.
+    expect(chapterTwo.map((node) => node.unlocked)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('keeps endless and daily bests separate while accumulating stats', () => {

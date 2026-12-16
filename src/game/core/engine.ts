@@ -107,7 +107,7 @@ import {
   resolvePowerUpWhitelist,
 } from '../systems/powerup-system';
 import { findPowerUpSpawnCell, generateHazardLayout } from '../systems/spawner';
-import { parseLevel } from '../levels/parse';
+import { parseLevel, type SpawnPoint } from '../levels/parse';
 import {
   resolveLevelModifiers,
   type LevelDef,
@@ -149,6 +149,7 @@ function isFoodKind(value: FoodKind): boolean {
 export class GameEngine {
   private readonly mode: GameMode;
   private readonly board: BoardSize;
+  private readonly levelSpawn: SpawnPoint | null;
   private readonly baseSpeedTps: number;
   private readonly goldenEveryFoods: number;
   private readonly appleTarget: number;
@@ -181,11 +182,17 @@ export class GameEngine {
   constructor(options: GameEngineOptions = {}) {
     this.mode = options.mode ?? 'endless';
     this.seed = options.seed ?? DEFAULT_SEED;
-    this.board = {
-      cols: Math.max(START_LENGTH, Math.floor(options.cols ?? BOARD_COLS)),
-      rows: Math.max(1, Math.floor(options.rows ?? BOARD_ROWS)),
-    };
     const level = options.level;
+    // A level map is the source of truth for both board size and spawn point
+    // (docs/04 §11.1); endless and ad-hoc runs keep the classic 24×18 board.
+    const parsedLevel = level ? parseLevel(level.ascii) : null;
+    this.levelSpawn = parsedLevel
+      ? { x: parsedLevel.spawn.x, y: parsedLevel.spawn.y, dir: parsedLevel.spawn.dir }
+      : null;
+    this.board = {
+      cols: Math.max(START_LENGTH, Math.floor(parsedLevel?.width ?? options.cols ?? BOARD_COLS)),
+      rows: Math.max(1, Math.floor(parsedLevel?.height ?? options.rows ?? BOARD_ROWS)),
+    };
     this.baseSpeedTps = clamp(
       options.baseSpeedTps ?? level?.speed.base ?? DEFAULT_SPEED_TPS,
       MIN_SPEED_TPS,
@@ -210,8 +217,8 @@ export class GameEngine {
     this.powerUpIntervalMinSec = spawnConfig?.minSec ?? POWERUP_INTERVAL_MIN_SEC;
     this.powerUpIntervalMaxSec = spawnConfig?.maxSec ?? POWERUP_INTERVAL_MAX_SEC;
 
-    if (level) {
-      const parsed = parseLevel(level.ascii);
+    if (level && parsedLevel) {
+      const parsed = parsedLevel;
       const baseHazards = createHazardState(parsed, level.hazards);
       const layout = level.hazardLayout ?? { mines: 0, movingBlocks: 0 };
 
@@ -642,11 +649,12 @@ export class GameEngine {
   };
 
   private createInitialState(hearts?: number): GameState {
-    const head = {
+    const head = this.levelSpawn ?? {
       x: Math.max(START_LENGTH - 1, Math.floor(this.board.cols / 2)),
       y: Math.floor(this.board.rows / 2),
+      dir: 'right' as const,
     };
-    const snake = createSnake(head, 'right', START_LENGTH);
+    const snake = createSnake(head, head.dir, START_LENGTH);
     const defaultHearts = this.mode === 'endless' ? ENDLESS_HEARTS : CAMPAIGN_HEARTS;
 
     return {
