@@ -1,4 +1,5 @@
 import {
+  BLAST_RADIUS,
   CAMPAIGN_HEARTS,
   DEFAULT_SPEED_TPS,
   ENDLESS_APPLE_COUNT,
@@ -11,6 +12,7 @@ import {
   GOLDEN_EVERY_FOODS,
   INPUT_BUFFER_SIZE,
   INVULN_AFTER_RESPAWN_SEC,
+  INVULN_AFTER_SHIELD_SEC,
   MAX_LENGTH,
   MAX_SPEED_TPS,
   MAX_TICKS_PER_ADVANCE,
@@ -20,9 +22,11 @@ import {
   START_LENGTH,
   BOARD_COLS,
   BOARD_ROWS,
+  PHASE_DURATION_SEC,
+  SHIELD_DURATION_SEC,
 } from './config';
 import { collidesWithSelf } from './collision';
-import { isInside, sameCell } from './grid';
+import { addCell, isInside, sameCell } from './grid';
 import { InputBuffer } from './input-buffer';
 import { createRng, type Rng } from './rng';
 import { createSnake, findRespawnHead, nextHead, resolveDirection } from './snake';
@@ -38,6 +42,7 @@ import type {
   GamePhase,
   GameSnapshot,
   GameState,
+  HazardState,
   Vec,
 } from './types';
 import { createCombo, registerFood, resetCombo, tickCombo } from '../systems/combo-system';
@@ -56,6 +61,19 @@ import {
 } from '../systems/objective-system';
 import { applyDamagePenalty, foodScore } from '../systems/scoring';
 import { calculateStars } from '../systems/star-rating';
+import {
+  advanceMovingBlocks,
+  blastHazards,
+  cloneHazardState,
+  contactAt,
+  conveyorAt,
+  createEmptyHazardState,
+  createHazardState,
+  hazardBlockedCells,
+  resolvePortalStep,
+  type HazardRemoval,
+} from '../systems/hazard-system';
+import { parseLevel } from '../levels/parse';
 import type { LevelDef, Objective } from '../levels/schema';
 
 export interface GameEngineOptions {
@@ -76,6 +94,7 @@ export interface GameEngineOptions {
 }
 
 type ObjectiveConfig = Omit<ObjectiveContext, 'metrics'>;
+type DamageOutcome = 'ignored' | 'shielded' | 'damaged';
 
 const DEFAULT_SEED = 'neon-serpent';
 
@@ -98,6 +117,7 @@ export class GameEngine {
   private readonly speedCap: number;
   private readonly goldenAtStart: boolean;
   private readonly objectiveConfig: ObjectiveConfig | null;
+  private readonly hazardTemplate: HazardState;
   private seed: string;
   private rng: Rng;
   private input = new InputBuffer(INPUT_BUFFER_SIZE);
@@ -130,6 +150,13 @@ export class GameEngine {
     this.speedRampPerFood = level?.speed.rampPerFood ?? 0;
     this.speedCap = level?.speed.cap ?? MAX_SPEED_TPS;
     this.goldenAtStart = level?.food.goldenAtStart ?? false;
+
+    if (level) {
+      const parsed = parseLevel(level.ascii);
+      this.hazardTemplate = createHazardState(parsed, level.hazards);
+    } else {
+      this.hazardTemplate = createEmptyHazardState();
+    }
 
     const objectives = options.objectives ?? level?.objectives ?? [];
     const timeLimitSec = options.timeLimitSec ?? level?.timeLimitSec;
@@ -234,6 +261,10 @@ export class GameEngine {
 
     this.current.combo = tickCombo(this.current.combo, deltaSec);
 
+    // Moving walls advance before the snake moves so a wall never crushes a
+    // player that was already standing in the target cell (docs/06 §2.5).
+    advanceMovingBlocks(this.current.hazards.movingBlocks, deltaSec, this.current.snake.cells);
+
     if (this.current.respawn) {
       this.updateRespawn(deltaSec);
       this.evaluateObjectives(deltaSec);
@@ -241,12 +272,25 @@ export class GameEngine {
       return true;
     }
 
-    const requested = this.input.next(this.current.snake.direction);
-    const direction = resolveDirection(
-      this.current.snake,
-      requested ?? this.current.snake.direction,
-    );
-    const head = nextHead(this.current.snake, direction);
+    const snake = this.current.snake;
+    const requested = this.input.next(snake.direction);
+    let direction = resolveDirection(snake, requested ?? snake.direction);
+    const currentHead = snake.cells[0];
+
+    if (currentHead) {
+      const conveyor = conveyorAt(this.current.hazards, currentHead);
+
+      if (conveyor) {
+        const forcedHead = addCell(currentHead, conveyor.direction);
+
+        // Safety valve docs/06 §2.6: never force an instant neck collision.
+        if (!collidesWithSelf(snake.cells, forcedHead, snake.growth > 0)) {
+          direction = conveyor.direction;
+        }
+      }
+    }
+
+    let head = nextHead(snake, direction);
 
     if (!isInside(this.board, head)) {
       this.applyDamage('wall');
@@ -254,14 +298,42 @@ export class GameEngine {
       return true;
     }
 
-    if (collidesWithSelf(this.current.snake.cells, head, this.current.snake.growth > 0)) {
-      this.applyDamage('self');
-      this.finishTick();
-      return true;
+    if (collidesWithSelf(snake.cells, head, snake.growth > 0)) {
+      const outcome = this.applyDamage('self', true);
+
+      if (outcome !== 'ignored') {
+        this.finishTick();
+        return true;
+      }
+    }
+
+    // Portals relocate the head before collision, so the exit cell is checked
+    // against walls/hazards just like a normal step. No free exit = no jump.
+    const portalStep = resolvePortalStep(
+      this.current.hazards,
+      this.board,
+      head,
+      snake.cells,
+      this.current.timeSec,
+    );
+
+    if (portalStep) {
+      head = portalStep.head;
+    }
+
+    const contact = contactAt(this.current.hazards, head, this.current.timeSec);
+
+    if (contact) {
+      const outcome = this.applyDamage(contact.cause, contact.phasePassable);
+
+      if (outcome !== 'ignored') {
+        this.finishTick();
+        return true;
+      }
     }
 
     const foodAtHead = findFoodAt(this.current.foods, head);
-    let growth = this.current.snake.growth;
+    let growth = snake.growth;
 
     if (foodAtHead) {
       growth += foodGrowth(foodAtHead.kind);
@@ -335,6 +407,8 @@ export class GameEngine {
         ...this.current.objective,
         progress: this.current.objective.progress.map((progress) => ({ ...progress })),
       },
+      effects: { ...this.current.effects },
+      hazards: cloneHazardState(this.current.hazards),
       rng: this.rng.snapshot(),
     };
   }
@@ -347,6 +421,36 @@ export class GameEngine {
     return food;
   }
 
+  /**
+   * Timed phase state used by the phase power-up and hazard collision tests.
+   * `activatePhase`/`activateShield` keep the power-up rules in one place; the
+   * M3 power-up system calls these instead of duplicating timer handling.
+   */
+  activatePhase(durationSec: number = PHASE_DURATION_SEC): void {
+    this.current.effects.phaseUntilSec = Math.max(
+      this.current.effects.phaseUntilSec,
+      this.current.timeSec + Math.max(0, durationSec),
+    );
+  }
+
+  activateShield(durationSec: number = SHIELD_DURATION_SEC): void {
+    this.current.effects.shieldUntilSec = Math.max(
+      this.current.effects.shieldUntilSec,
+      this.current.timeSec + Math.max(0, durationSec),
+    );
+  }
+
+  /** Blast the current head (or an explicit centre); returns destroyed hazards. */
+  blast(center?: Vec): HazardRemoval[] {
+    const target = center ?? this.current.snake.cells[0];
+
+    if (!target) {
+      return [];
+    }
+
+    return blastHazards(this.current.hazards, target, BLAST_RADIUS);
+  }
+
   readonly debug = {
     placeFood: (kind: FoodKind, cell: Vec): Food => this.placeFood(kind, cell),
     step: (ticks = 1): void => {
@@ -357,6 +461,13 @@ export class GameEngine {
     damage: (cause: DamageCause = 'wall'): void => {
       this.applyDamage(cause);
     },
+    grantPhase: (seconds: number = PHASE_DURATION_SEC): void => {
+      this.activatePhase(seconds);
+    },
+    grantShield: (seconds: number = SHIELD_DURATION_SEC): void => {
+      this.activateShield(seconds);
+    },
+    blast: (center?: Vec): HazardRemoval[] => this.blast(center),
     setPhase: (phase: GamePhase): void => {
       this.current.phase = phase;
     },
@@ -400,6 +511,8 @@ export class GameEngine {
       },
       objective: createObjectiveState(this.objectiveConfig?.objectives ?? []),
       respawn: null,
+      effects: { phaseUntilSec: 0, shieldUntilSec: 0 },
+      hazards: cloneHazardState(this.hazardTemplate),
       rng: this.rng.snapshot(),
       events: [],
     };
@@ -417,7 +530,11 @@ export class GameEngine {
   }
 
   private occupiedCells(): Vec[] {
-    return [...this.current.snake.cells, ...this.current.foods.map((food) => food.cell)];
+    return [
+      ...this.current.snake.cells,
+      ...this.current.foods.map((food) => food.cell),
+      ...hazardBlockedCells(this.current.hazards),
+    ];
   }
 
   private trySpawnFood(kind: FoodKind): Food | null {
@@ -697,7 +814,10 @@ export class GameEngine {
 
   private respawnSnake(): void {
     const oldCells = this.current.snake.cells;
-    const occupied = this.current.foods.map((food) => food.cell);
+    const occupied = [
+      ...this.current.foods.map((food) => food.cell),
+      ...hazardBlockedCells(this.current.hazards),
+    ];
     const head = findRespawnHead(this.board, occupied, RESPAWN_LENGTH);
     const spawnHead = head ?? this.findFallbackHead(occupied);
 
@@ -737,6 +857,7 @@ export class GameEngine {
     }
 
     const stride = Math.max(1, Math.ceil(cells.length / FRAGMENT_DROP_MAX));
+    const hazardCells = hazardBlockedCells(this.current.hazards);
     let dropped = 0;
 
     for (let index = 0; index < cells.length && dropped < FRAGMENT_DROP_MAX; index += stride) {
@@ -748,7 +869,8 @@ export class GameEngine {
 
       if (
         this.current.foods.some((food) => sameCell(food.cell, cell)) ||
-        this.current.snake.cells.some((entry) => sameCell(entry, cell))
+        this.current.snake.cells.some((entry) => sameCell(entry, cell)) ||
+        hazardCells.some((entry) => sameCell(entry, cell))
       ) {
         continue;
       }
@@ -760,9 +882,29 @@ export class GameEngine {
     }
   }
 
-  private applyDamage(cause: DamageCause): void {
+  private applyDamage(cause: DamageCause, phasePassable = false): DamageOutcome {
     if (this.current.timeSec < this.current.snake.invulnUntilSec) {
-      return;
+      return 'ignored';
+    }
+
+    // docs/05 §6: phase ignores passable hazards before the shield is checked,
+    // so a phase+shield player keeps the shield for a wall hit.
+    if (phasePassable && this.current.timeSec < this.current.effects.phaseUntilSec) {
+      return 'ignored';
+    }
+
+    if (this.current.timeSec < this.current.effects.shieldUntilSec) {
+      this.current.effects.shieldUntilSec = 0;
+      this.current.snake.invulnUntilSec = Math.max(
+        this.current.snake.invulnUntilSec,
+        this.current.timeSec + INVULN_AFTER_SHIELD_SEC,
+      );
+      this.current.events.push({
+        type: 'snake:shielded',
+        cause,
+        heartsLeft: this.current.hearts,
+      });
+      return 'shielded';
     }
 
     this.current.snake.alive = false;
@@ -791,10 +933,11 @@ export class GameEngine {
         this.fail('hearts');
       }
 
-      return;
+      return 'damaged';
     }
 
     this.current.respawn = { remainingSec: RESPAWN_DELAY_SEC };
+    return 'damaged';
   }
 
   private fail(reason: FailReason): void {

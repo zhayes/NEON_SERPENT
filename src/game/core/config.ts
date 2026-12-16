@@ -26,6 +26,31 @@ export const FLAWLESS_MAX_DAMAGE = 0;
 
 export const INVULN_AFTER_RESPAWN_SEC = 2.0;
 export const INVULN_AFTER_SHIELD_SEC = 1.0;
+
+/** docs/06 §2.4: laser warn 0.75s → active 1.5s → cooldown 2.0s. */
+export const LASER_WARN_SEC = 0.75;
+export const LASER_ACTIVE_SEC = 1.5;
+export const LASER_COOLDOWN_SEC = 2.0;
+
+/** docs/06 §2.5: 3-cell wall, 6s round trip, 0.5s turn warning. */
+export const MOVING_BLOCK_LENGTH = 3;
+export const MOVING_BLOCK_PERIOD_SEC = 6.0;
+export const MOVING_BLOCK_WARN_SEC = 0.5;
+
+/** docs/06 §2.7: portal cooldown prevents ping-ponging between endpoints. */
+export const PORTAL_COOLDOWN_SEC = 0.3;
+
+/** docs/05 §3.4/3.8: timed phase and shield, blast radius. */
+export const PHASE_DURATION_SEC = 5.0;
+export const SHIELD_DURATION_SEC = 45.0;
+export const BLAST_RADIUS = 3;
+
+/** docs/06 §6.1/8: fair spawn + same-screen caps. */
+export const HAZARD_MIN_SPAWN_DISTANCE = 3;
+export const HAZARD_FRONT_CLEARANCE = 2;
+export const MAX_MINES_PER_BOARD = 12;
+export const MAX_MOVING_BLOCKS = 6;
+export const MAX_LASERS = 6;
 export const DAMAGE_SCORE_PENALTY = 25;
 export const SURVIVAL_POINTS_PER_SEC = 2;
 export const SETTLEMENT_HEART_BONUS = 250;

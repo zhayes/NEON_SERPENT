@@ -27,6 +27,72 @@ export interface Food {
   readonly expiresAtSec: number | null;
 }
 
+export type PortalPairId = 'A' | 'B' | 'C' | 'D';
+
+export interface ConveyorCell {
+  readonly cell: Vec;
+  readonly direction: Direction;
+}
+
+export interface PortalPair {
+  readonly pair: PortalPairId;
+  readonly a: Vec;
+  readonly b: Vec;
+}
+
+export type MovingBlockAxis = 'horizontal' | 'vertical';
+
+export interface MineHazard {
+  readonly id: string;
+  readonly cell: Vec;
+}
+
+/** A laser cycles warn → active → cooldown; only `active` damages. */
+export interface LaserHazard {
+  readonly id: string;
+  readonly cells: readonly Vec[];
+  readonly warnSec: number;
+  readonly activeSec: number;
+  readonly cooldownSec: number;
+  readonly offsetSec: number;
+}
+
+export interface MovingBlockHazard {
+  readonly id: string;
+  readonly length: number;
+  readonly from: Vec;
+  readonly to: Vec;
+  readonly axis: MovingBlockAxis;
+  readonly periodSec: number;
+}
+
+/**
+ * Moving walls are stateful because docs/06 §2.5 requires them to wait rather
+ * than crush a snake in the target cell. `position` is the leading-edge offset
+ * from `from` along `axis`; `direction` is +1 toward `to`, -1 back.
+ */
+export interface MovingBlockState extends MovingBlockHazard {
+  position: number;
+  direction: 1 | -1;
+}
+
+export interface HazardState {
+  readonly walls: Vec[];
+  readonly phaseWalls: Vec[];
+  readonly conveyors: ConveyorCell[];
+  readonly portals: PortalPair[];
+  readonly mines: MineHazard[];
+  readonly lasers: LaserHazard[];
+  readonly movingBlocks: MovingBlockState[];
+  portalCooldownUntilSec: number;
+}
+
+/** Timed player states shared by hazards and (later) power-ups. */
+export interface EffectState {
+  phaseUntilSec: number;
+  shieldUntilSec: number;
+}
+
 export interface Snake {
   cells: Vec[];
   direction: Direction;
@@ -103,6 +169,8 @@ export interface GameState {
   stats: SessionStats;
   objective: ObjectiveState;
   respawn: RespawnState | null;
+  effects: EffectState;
+  hazards: HazardState;
   rng: RngSnapshot;
   events: GameEvent[];
 }
@@ -128,6 +196,11 @@ export type GameEvent =
       readonly type: 'snake:respawned';
       readonly cell: Vec;
       readonly invulnUntilSec: number;
+    }
+  | {
+      readonly type: 'snake:shielded';
+      readonly cause: DamageCause;
+      readonly heartsLeft: number;
     }
   | {
       readonly type: 'combo:tier';
@@ -165,5 +238,19 @@ export interface GameSnapshot {
   readonly combo: Readonly<ComboState>;
   readonly stats: Readonly<SessionStats>;
   readonly objective: Readonly<ObjectiveState>;
+  readonly effects: Readonly<EffectState>;
+  readonly hazards: Readonly<HazardSnapshot>;
   readonly rng: RngSnapshot;
+}
+
+/** Deep-copied hazard view so renderer/debug consumers cannot mutate the engine. */
+export interface HazardSnapshot {
+  readonly walls: readonly Vec[];
+  readonly phaseWalls: readonly Vec[];
+  readonly conveyors: readonly ConveyorCell[];
+  readonly portals: readonly PortalPair[];
+  readonly mines: readonly MineHazard[];
+  readonly lasers: readonly LaserHazard[];
+  readonly movingBlocks: readonly MovingBlockState[];
+  readonly portalCooldownUntilSec: number;
 }

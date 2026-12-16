@@ -1,6 +1,6 @@
 # 05 道具系统
 
-> 状态：已定稿 ｜ 最后更新：2026-12-11
+> 状态：已定稿 ｜ 最后更新：2026-12-16
 > 数值以 `src/game/core/config.ts` 的 `POWERUPS` 表为准，本表必须同步。
 
 ## 1. 设计目标
@@ -160,6 +160,8 @@ effectiveSpeed = clamp(base + ramp + external,
 | 无敌帧 | 免 | 免 | 免 | 免 | 免 | 免 | 免 | 免 | 免 | 免 | 免 | 免 | 免 |
 
 > 相位不能穿过边界与 Boss 护盾，是为了保留“空间仍然有限”的紧张感。收缩墙关闭瞬间视为边界。
+
+**M3 障碍分项实现说明**：相位/护盾的计时字段已进入 `GameState.effects`（`phaseUntilSec` / `shieldUntilSec`），由 `GameEngine.activatePhase()` / `activateShield()` 与 `hazard-system` 的 `phasePassable` 分类共同结算。相位先忽略可穿危险，护盾再吸收一次并给 `INVULN_AFTER_SHIELD_SEC` 无敌；护盾吸收不清连击。道具生成、9 种效果与 HUD 计时属于后续分项，当前不会自动掉落。
 
 ## 7. HUD 与反馈
 

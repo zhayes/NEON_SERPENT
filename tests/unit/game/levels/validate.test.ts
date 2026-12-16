@@ -140,6 +140,95 @@ describe('validateLevel', () => {
   });
 });
 
+describe('validateLevel — M3 hazards', () => {
+  it('accepts a correctly paired portal', () => {
+    const ascii = replaceChar(replaceChar(BASE_ROWS, 2, 1, 'A'), 7, 3, 'a');
+
+    expect(validateLevel(makeLevel({ ascii }))).toEqual([]);
+  });
+
+  it('rejects an unpaired portal endpoint', () => {
+    const level = makeLevel({ ascii: replaceChar(BASE_ROWS, 2, 1, 'A') });
+    const issues = validateLevel(level);
+
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'portal-pair' }));
+    expect(issues.map((issue) => issue.message).join('\n')).toContain(
+      'Portal pair "A" has 1 endpoint; expected exactly 2',
+    );
+  });
+
+  it('rejects a laser that is not a straight contiguous segment', () => {
+    const level = makeLevel({
+      hazards: [
+        {
+          type: 'laser',
+          id: 'bent',
+          cells: [
+            { x: 2, y: 1 },
+            { x: 3, y: 2 },
+          ],
+          warnSec: 0.75,
+          activeSec: 1.5,
+          cooldownSec: 2,
+        },
+      ],
+    });
+
+    expect(validateLevel(level)).toContainEqual(
+      expect.objectContaining({ code: 'hazard-invalid' }),
+    );
+  });
+
+  it('rejects dangerous entities inside the spawn safety radius', () => {
+    const level = makeLevel({
+      ascii: replaceChar(BASE_ROWS, 5, 2, 'M'),
+    });
+
+    const issues = validateLevel(level);
+
+    expect(issues.some((issue) => issue.message.includes('within 3 cells of spawn'))).toBe(true);
+  });
+
+  it('rejects a moving wall that sweeps outside the board', () => {
+    const level = makeLevel({
+      hazards: [
+        {
+          type: 'moving-block',
+          id: 'runaway',
+          length: 3,
+          from: { x: 6, y: 3 },
+          to: { x: 11, y: 3 },
+          axis: 'horizontal',
+          periodSec: 6,
+        },
+      ],
+    });
+
+    const issues = validateLevel(level);
+
+    expect(issues).toContainEqual(
+      expect.objectContaining({ code: 'hazard-invalid', levelId: '1-1' }),
+    );
+    expect(issues.map((issue) => issue.message).join('\n')).toContain('sweeps outside');
+  });
+
+  it('rejects a dynamic hazard overlapping a static wall', () => {
+    const level = makeLevel({
+      hazards: [
+        {
+          type: 'mine',
+          id: 'wall-mine',
+          cell: { x: 0, y: 1 },
+        },
+      ],
+    });
+
+    expect(validateLevel(level)).toContainEqual(
+      expect.objectContaining({ code: 'hazard-invalid' }),
+    );
+  });
+});
+
 describe('validateLevels', () => {
   it('accepts a contiguous chapter with unique ids', () => {
     const levels = [makeLevel({ id: '1-1', index: 1 }), makeLevel({ id: '1-2', index: 2 })];

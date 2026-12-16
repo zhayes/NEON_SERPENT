@@ -1,4 +1,14 @@
-import type { BoardSize, Food, GameEvent, GameSnapshot, Vec } from '../core/types';
+import type {
+  BoardSize,
+  Food,
+  GameEvent,
+  GameSnapshot,
+  HazardSnapshot,
+  LaserHazard,
+  MovingBlockState,
+  Vec,
+} from '../core/types';
+import { isMovingBlockWarning, laserCycleAt, movingBlockCells } from '../systems/hazard-system';
 
 /**
  * The renderer only reads snapshots and owns purely visual state (FX pool and
@@ -150,6 +160,9 @@ export class GameRenderer {
       case 'snake:respawned':
         this.burst(event.cell, this.palette.snakeHead, FOOD_PARTICLE_COUNT);
         break;
+      case 'snake:shielded':
+        this.burst(head, this.palette.white, FOOD_PARTICLE_COUNT);
+        break;
       case 'level:complete':
         this.burst(head, this.palette.golden, DAMAGE_PARTICLE_COUNT);
         break;
@@ -183,6 +196,7 @@ export class GameRenderer {
     context.fillRect(0, 0, this.width, this.height);
 
     this.drawGrid(snapshot.board, metrics);
+    this.drawHazards(snapshot.hazards, snapshot.timeSec, metrics);
 
     for (const food of snapshot.foods) {
       this.drawFood(food, metrics, snapshot.timeSec);
@@ -335,6 +349,273 @@ export class GameRenderer {
       eyeSize,
       eyeSize,
     );
+  }
+
+  private drawHazards(hazards: HazardSnapshot, timeSec: number, metrics: BoardMetrics): void {
+    this.drawWalls(hazards.walls, false, metrics);
+    this.drawWalls(hazards.phaseWalls, true, metrics);
+    this.drawConveyors(hazards, timeSec, metrics);
+    this.drawPortals(hazards, timeSec, metrics);
+    this.drawLasers(hazards.lasers, timeSec, metrics);
+    this.drawMines(hazards.mines, timeSec, metrics);
+    this.drawMovingBlocks(hazards.movingBlocks, timeSec, metrics);
+  }
+
+  private cellRect(cell: Vec, metrics: BoardMetrics): { x: number; y: number; size: number } {
+    return {
+      x: metrics.offsetX + cell.x * metrics.cell,
+      y: metrics.offsetY + cell.y * metrics.cell,
+      size: metrics.cell,
+    };
+  }
+
+  private drawWalls(cells: readonly Vec[], phase: boolean, metrics: BoardMetrics): void {
+    const context = this.context;
+    const inset = metrics.cell * 0.06;
+
+    context.save();
+
+    for (const cell of cells) {
+      const rect = this.cellRect(cell, metrics);
+      context.fillStyle = phase ? this.palette.prism : this.palette.grid;
+      context.globalAlpha = phase ? 0.24 : 0.9;
+      context.fillRect(
+        rect.x + inset,
+        rect.y + inset,
+        rect.size - inset * 2,
+        rect.size - inset * 2,
+      );
+      context.globalAlpha = phase ? 0.8 : 0.85;
+      context.strokeStyle = phase ? this.palette.prism : this.palette.border;
+      context.lineWidth = Math.max(1, metrics.cell * 0.055);
+
+      if (phase) {
+        context.setLineDash([metrics.cell * 0.16, metrics.cell * 0.12]);
+      } else {
+        context.setLineDash([]);
+      }
+
+      context.strokeRect(
+        rect.x + inset * 1.6,
+        rect.y + inset * 1.6,
+        rect.size - inset * 3.2,
+        rect.size - inset * 3.2,
+      );
+      context.setLineDash([]);
+    }
+
+    context.restore();
+  }
+
+  private drawConveyors(hazards: HazardSnapshot, timeSec: number, metrics: BoardMetrics): void {
+    const context = this.context;
+
+    context.save();
+    context.strokeStyle = this.palette.border;
+    context.fillStyle = this.palette.border;
+    context.lineWidth = Math.max(1, metrics.cell * 0.05);
+
+    for (const conveyor of hazards.conveyors) {
+      const rect = this.cellRect(conveyor.cell, metrics);
+      const centreX = rect.x + rect.size / 2;
+      const centreY = rect.y + rect.size / 2;
+      const flow = Math.sin(timeSec * 6);
+      const angles: Record<string, number> = {
+        right: 0,
+        down: Math.PI / 2,
+        left: Math.PI,
+        up: -Math.PI / 2,
+      };
+
+      context.globalAlpha = 0.26;
+      context.fillRect(rect.x, rect.y, rect.size, rect.size);
+      context.globalAlpha = 0.9;
+      context.save();
+      context.translate(centreX + flow * rect.size * 0.08, centreY);
+      context.rotate(angles[conveyor.direction] ?? 0);
+      context.beginPath();
+      context.moveTo(-rect.size * 0.22, -rect.size * 0.14);
+      context.lineTo(rect.size * 0.05, 0);
+      context.lineTo(-rect.size * 0.22, rect.size * 0.14);
+      context.stroke();
+      context.restore();
+    }
+
+    context.restore();
+  }
+
+  private drawPortals(hazards: HazardSnapshot, timeSec: number, metrics: BoardMetrics): void {
+    const context = this.context;
+    const colours: Record<string, string> = {
+      A: this.palette.border,
+      B: this.palette.danger,
+      C: this.palette.golden,
+      D: this.palette.prism,
+    };
+
+    context.save();
+
+    for (const pair of hazards.portals) {
+      const colour = colours[pair.pair] ?? this.palette.border;
+
+      for (const endpoint of [pair.a, pair.b]) {
+        const rect = this.cellRect(endpoint, metrics);
+        const x = rect.x + rect.size / 2;
+        const y = rect.y + rect.size / 2;
+        const radius = rect.size * 0.32;
+
+        context.globalAlpha = 0.9;
+        context.strokeStyle = colour;
+        context.lineWidth = Math.max(1.5, rect.size * 0.075);
+        context.setLineDash([rect.size * 0.18, rect.size * 0.1]);
+        context.lineDashOffset = -timeSec * rect.size * 0.5;
+        context.beginPath();
+        context.arc(x, y, radius, 0, TAU);
+        context.stroke();
+        context.setLineDash([]);
+        context.lineDashOffset = 0;
+        context.fillStyle = colour;
+        context.font = `${Math.round(rect.size * 0.34)}px 'JetBrains Mono', monospace`;
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(pair.pair, x, y);
+      }
+    }
+
+    context.restore();
+  }
+
+  private drawLasers(lasers: readonly LaserHazard[], timeSec: number, metrics: BoardMetrics): void {
+    const context = this.context;
+
+    context.save();
+
+    for (const laser of lasers) {
+      const first = laser.cells[0];
+      const last = laser.cells[laser.cells.length - 1];
+
+      if (!first || !last) {
+        continue;
+      }
+
+      const start = this.cellRect(first, metrics);
+      const end = this.cellRect(last, metrics);
+      const startX = start.x + start.size / 2;
+      const startY = start.y + start.size / 2;
+      const endX = end.x + end.size / 2;
+      const endY = end.y + end.size / 2;
+      const cycle = laserCycleAt(laser, timeSec);
+
+      context.beginPath();
+      context.moveTo(startX, startY);
+      context.lineTo(endX, endY);
+
+      if (cycle.mode === 'warn') {
+        // docs/06 §5: 1px blinking red line for 0.75s before the beam.
+        context.globalAlpha = 0.45 + Math.abs(Math.sin(timeSec * 12)) * 0.5;
+        context.strokeStyle = this.palette.danger;
+        context.lineWidth = 1;
+        context.shadowBlur = 0;
+        context.stroke();
+      } else if (cycle.mode === 'active') {
+        context.globalAlpha = 0.95;
+        context.strokeStyle = this.palette.danger;
+        context.lineWidth = metrics.cell * 0.42;
+        context.shadowColor = this.palette.danger;
+        context.shadowBlur = metrics.cell * 0.8;
+        context.stroke();
+        context.shadowBlur = 0;
+        context.strokeStyle = this.palette.white;
+        context.lineWidth = metrics.cell * 0.14;
+        context.stroke();
+      } else {
+        context.globalAlpha = 0.22;
+        context.strokeStyle = this.palette.danger;
+        context.lineWidth = 2;
+        context.shadowBlur = 0;
+        context.stroke();
+      }
+    }
+
+    context.restore();
+  }
+
+  private drawMines(mines: HazardSnapshot['mines'], timeSec: number, metrics: BoardMetrics): void {
+    const context = this.context;
+
+    context.save();
+
+    for (const mine of mines) {
+      const rect = this.cellRect(mine.cell, metrics);
+      const x = rect.x + rect.size / 2;
+      const y = rect.y + rect.size / 2;
+      const pulse = 1 + Math.sin(timeSec * 5.2) * 0.14;
+      const radius = rect.size * 0.26 * pulse;
+
+      context.globalAlpha = 1;
+      context.fillStyle = this.palette.background;
+      context.strokeStyle = this.palette.danger;
+      context.lineWidth = Math.max(1, rect.size * 0.06);
+      context.beginPath();
+      context.arc(x, y, radius, 0, TAU);
+      context.fill();
+      context.stroke();
+
+      context.beginPath();
+
+      for (let index = 0; index < 4; index += 1) {
+        const angle = (index / 4) * TAU + timeSec * 0.4;
+        context.moveTo(x + Math.cos(angle) * radius * 1.1, y + Math.sin(angle) * radius * 1.1);
+        context.lineTo(x + Math.cos(angle) * radius * 1.5, y + Math.sin(angle) * radius * 1.5);
+      }
+
+      context.stroke();
+      context.fillStyle = this.palette.danger;
+      context.beginPath();
+      context.arc(x, y, radius * 0.32, 0, TAU);
+      context.fill();
+    }
+
+    context.restore();
+  }
+
+  private drawMovingBlocks(
+    blocks: readonly MovingBlockState[],
+    timeSec: number,
+    metrics: BoardMetrics,
+  ): void {
+    const context = this.context;
+
+    context.save();
+
+    for (const block of blocks) {
+      const warning = isMovingBlockWarning(block);
+      const blink = warning ? 0.55 + Math.abs(Math.sin(timeSec * 14)) * 0.45 : 1;
+
+      for (const cell of movingBlockCells(block)) {
+        const rect = this.cellRect(cell, metrics);
+        const inset = rect.size * 0.07;
+        context.globalAlpha = 0.92;
+        context.fillStyle = this.palette.snakeTail;
+        context.fillRect(
+          rect.x + inset,
+          rect.y + inset,
+          rect.size - inset * 2,
+          rect.size - inset * 2,
+        );
+        context.globalAlpha = blink;
+        context.strokeStyle = this.palette.danger;
+        context.lineWidth = Math.max(1, rect.size * 0.07);
+        context.strokeRect(
+          rect.x + inset * 1.6,
+          rect.y + inset * 1.6,
+          rect.size - inset * 3.2,
+          rect.size - inset * 3.2,
+        );
+      }
+    }
+
+    context.restore();
   }
 
   private drawFood(food: Food, metrics: BoardMetrics, timeSec: number): void {

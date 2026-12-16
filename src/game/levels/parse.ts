@@ -4,7 +4,7 @@
  * rows, supported dimensions, one spawn); gameplay validators build on top of
  * its output.
  */
-import type { Direction, Vec } from '../core/types';
+import type { ConveyorCell, Direction, PortalPair, PortalPairId, Vec } from '../core/types';
 
 export const MIN_LEVEL_WIDTH = 4;
 export const MAX_LEVEL_WIDTH = 64;
@@ -49,22 +49,11 @@ export interface SpawnPoint {
   readonly dir: Direction;
 }
 
-export interface ConveyorCell {
-  readonly cell: Vec;
-  readonly direction: Direction;
-}
-
-export type PortalPairId = 'A' | 'B' | 'C' | 'D';
+export type { ConveyorCell, PortalPair, PortalPairId } from '../core/types';
 
 export interface PortalEndpoint {
   readonly pair: PortalPairId;
   readonly cell: Vec;
-}
-
-export interface PortalPair {
-  readonly pair: PortalPairId;
-  readonly a: Vec;
-  readonly b: Vec;
 }
 
 export interface ParsedLevel {

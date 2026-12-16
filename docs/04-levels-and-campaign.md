@@ -60,7 +60,7 @@
 
 **1-6 细节**：墙生成位置离蛇头 ≥ 4 格、不封死所有通路；生成前 2s 显示红色虚线。生存结束时按存活时间与收集数结算。
 
-**M2 实现范围**：1-3 / 1-5 的 2×2 立柱已写入 `src/game/levels/definitions/chapter1.ts` 的 ASCII 地图并通过 `validate:levels`；静态墙碰撞、1-6 的生成墙与 1-5 / 1-6 的道具生成按路线图属于 M3。M2 的 headless 完成性测试覆盖基础移动与进食、金色目标、速度斜坡和生存目标；1-6 在 M2 为恒定 5.5 tps，线性升速随 M3 修正器接入。
+**M2 实现范围**：1-3 / 1-5 的 2×2 立柱已写入 `src/game/levels/definitions/chapter1.ts` 的 ASCII 地图并通过 `validate:levels`；M2 的 headless 完成性测试覆盖基础移动与进食、金色目标、速度斜坡和生存目标。**M3 障碍分项已接入静态墙碰撞**（`src/game/systems/hazard-system.ts`），食物/复活点不会生成在墙内；1-6 的生成墙与 1-5 / 1-6 的道具生成仍按路线图属于后续分项，1-6 当前保持恒定 5.5 tps。
 
 ## 5. 第二章：迷宫回响（2-1 ~ 2-6）
 
@@ -264,6 +264,7 @@ interface LevelDef {
   };
   availablePowerUps: PowerUpId[] | 'none' | 'all'; // 默认 'none'
   powerUpSpawn?: { minSec: number; maxSec: number };
+  hazards?: HazardDef[];      // 激光 / 移动墙 / 可选地雷；默认 []
   wrap?: boolean;             // 默认 false；显式声明边界环绕（玩法在 M3 接入）
   seed?: string;              // 不填则用 id 的 hash
 }
@@ -279,7 +280,7 @@ type Objective =
 - `spawn` 不再单独声明：ASCII 中的 `P` 是出生点的唯一来源，解析器固定返回 `{ x, y, dir: 'right' }`。这样地图与出生点不会出现两份不一致的数据。
 - `ascii` 可传多行字符串或行数组；schema 会统一为行数组。地图尺寸由行数与行宽声明，解析器/校验器拒绝非矩形与 4×4..64×64 之外的尺寸。
 - 棋盘边界默认由引擎封闭（边界外 = 墙）；只有 `wrap: true` 时才允许蛇头跨越边界，因此开放边界必须在 `LevelDef` 上显式声明。
-- `hazards` / `enemies` / `boss` / `modifiers` / `tutorial` 等 M3+ 字段尚未进入 M2 的 schema；`wrap` 目前只是供校验器使用的显式声明，完整修正器玩法在 M3 接入。
+- `hazards` 已进入 M3 schema：`hazardDefSchema` 支持 `mine` / `laser` / `moving-block`；静态墙、相位墙、传送带、传送门与固定地雷仍由 ASCII 表达。`enemies` / `boss` / `modifiers` / `tutorial` 仍未进入 schema；`wrap` 目前只是供校验器使用的显式声明，完整修正器玩法在 M3 后续分项接入。
 - 关卡开场卡只读同一份 `LevelDef`：编号、名称来自关卡数据，目标文案由 `objectives` 的类型与 target 生成（`src/app/campaign/objective-text.ts`），不在界面里复制关卡字符串。3-2-1 倒计时由 rAF delta 累加驱动；结束前引擎保持 `intro` 不 `start()`，倒计时期间忽略操作，Esc 取消并返回章节页。
 
 ### 11.2 ASCII 地图字符
@@ -366,13 +367,14 @@ M2 已实现（第 1 章关卡必须全部通过）：
 6. 生存目标必须同时声明 `timeLimitSec`；同时声明 `timeLimitSec` 与 `parTimeSec` 时，后者必须更小。
 7. schema 已覆盖：目标类型合法且 `target > 0`、普通食物常驻数 ≥ 1、道具 id 在白名单内、`parTimeSec ≥ 30`。
 
-M3+ 随机制接入时追加（当前第 1 章数据不使用，schema 也尚未承诺这些字段）：
+M3 障碍分项已追加并通过测试（第 1 章数据不使用这些字段，不影响既有 6 关）：
 
-- 传送门字母成对出现且每对恰好 2 个端点。
-- 危险物不在出生点 3 格内；地雷不覆盖食物/道具生成区。
-- 移动墙行程两端在界内且至少一端可通行；激光不覆盖出生点与核心。
-- 静态墙孤立区域检查（flood fill 可达率 ≥ 20%）。
-- `availablePowerUps: 'all'` 与章节道具解锁进度的一致性。
+- [x] 传送门字母成对出现且每对恰好 2 个端点（`portal-pair`）。
+- [x] 危险物不在出生点 3 格内；动态地雷不覆盖固定实体/食物。
+- [x] 激光为连续横/竖线段；移动墙行程与 3 格块体完全在界内，且不与静态墙/相位墙/食物/传送门重叠。
+- [x] 同屏上限：地雷 ≤ 12、激光 ≤ 6、移动墙 ≤ 6。
+- [ ] 静态墙孤立区域检查（flood fill 可达率 ≥ 20%）——随第 2 章关卡接入。
+- [ ] `availablePowerUps: 'all'` 与章节道具解锁进度的一致性——随道具生成器接入。
 
 ## 14. 内容验收清单
 

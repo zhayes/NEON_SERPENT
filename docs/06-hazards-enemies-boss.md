@@ -1,6 +1,6 @@
 # 06 障碍、敌人与 Boss
 
-> 状态：已定稿 ｜ 最后更新：2026-12-11
+> 状态：已定稿 ｜ 最后更新：2026-12-16
 > 新机制必须写清四件事：**触发条件、效果、反制手段、预警方式**。
 
 ## 1. 通用规则
@@ -142,6 +142,18 @@ interface RadiationDef {
 | `darkness` | 仅显示蛇头半径 4 格 | 黑色遮罩 + 蛇头光圈 |
 | `time-rift` | 每 10s 切换 5s 0.6× / 5s 1.4× | HUD “SLOW / HASTE” + 背景色调 |
 | `mirrorControls` | 左右输入互换（每日挑战） | HUD 显示镜像图标 |
+
+### 2.11 M3 实现状态（障碍分项）
+
+- 代码：`src/game/systems/hazard-system.ts`（纯 TS，无 DOM/React/时钟）；引擎在 `src/game/core/engine.ts` 的 tick 中按“移动墙 → 蛇移动/碰撞 → 传送门 → 危险物 → 食物”顺序结算。
+- 数据：静态墙 `#`、相位墙 `=`、传送带 `> < ^ v`、传送门 `A/a`–`D/d`、固定地雷 `M` 来自 ASCII；激光、移动墙与可选地雷写在 `LevelDef.hazards`（`src/game/levels/schema.ts` 的 `hazardDefSchema`）。
+- 运行时：`GameState.hazards` 暴露 7 类实体；`GameState.effects` 保存相位/护盾计时；`GameSnapshot.hazards` 深拷贝给渲染器，渲染层只读。
+- 数值（`src/game/core/config.ts`）：激光 `0.75s 预警 → 1.5s 激活 → 2.0s 冷却`；移动墙 `3 格 / 6s 往返 / 转向 0.5s 预警`；传送门冷却 `0.3s`；爆破半径 `3`；地雷 ≤ 12、激光 ≤ 6、移动墙 ≤ 6。
+- 碰撞：`contactAt()` 返回 `phasePassable` 与 `DamageCause`；相位优先忽略可穿危险，护盾随后吸收一次并给 1.0s 无敌，静态墙/边界/自身仍走护盾结算（docs/05 §6）。
+- 公平性：生成器尚未接入；本分项已在校验器强制传送门成对、危险物距出生点 > 3 格、激光/移动墙行程在界内且不与固定实体重叠。
+- 渲染：`src/game/render/renderer.ts` 绘制墙体、虚线相位墙、地雷脉冲、激光预警细线/激活光束/冷却轨道、移动墙转向闪烁、传送带箭头与旋转传送门；没有瞬杀：激光先预警、移动墙先闪烁。
+- 测试：`tests/unit/game/hazards.test.ts` 覆盖 7 类障碍的正碰、失败路径、相位穿越、护盾吸收、爆破清除、传送门出口被占/无出口/冷却与确定性；`tests/unit/game/levels/validate.test.ts` 覆盖传送门配对与危险物校验。
+- 本分项未包含：收缩墙/辐射环（不在当前 M3 任务清单）、道具生成、第 2–3 章关卡与触控。
 
 ## 3. 敌人
 

@@ -3,8 +3,16 @@
  * Vitest, so tooling and tests cannot drift apart. Nothing here touches the
  * DOM, storage, or browser APIs.
  */
-import { START_LENGTH } from '../core/config';
+import {
+  HAZARD_MIN_SPAWN_DISTANCE,
+  MAX_LASERS,
+  MAX_MINES_PER_BOARD,
+  MAX_MOVING_BLOCKS,
+  START_LENGTH,
+} from '../core/config';
+import { manhattan } from '../core/grid';
 import type { Vec } from '../core/types';
+import { movingBlockCellsAt, movingBlockTravel } from '../systems/hazard-system';
 import {
   LevelParseError,
   MAX_LEVEL_HEIGHT,
@@ -28,7 +36,9 @@ export type LevelValidationCode =
   | 'objective-invalid'
   | 'duplicate-id'
   | 'level-id'
-  | 'level-order';
+  | 'level-order'
+  | 'hazard-invalid'
+  | 'portal-pair';
 
 export interface LevelValidationIssue {
   readonly levelId: string;
@@ -317,6 +327,282 @@ function parseIssue(levelId: string, error: LevelParseError): LevelValidationIss
   }
 }
 
+function cellKeyFor(width: number, cell: Vec): string {
+  return `${cell.y * width + cell.x}`;
+}
+
+function describeHazardCell(cell: Vec): string {
+  return `(${cell.x}, ${cell.y})`;
+}
+
+function contiguous(values: readonly number[]): boolean {
+  const sorted = [...new Set(values)].sort((a, b) => a - b);
+
+  for (let index = 1; index < sorted.length; index += 1) {
+    const previous = sorted[index - 1];
+    const current = sorted[index];
+
+    if (previous === undefined || current === undefined || current !== previous + 1) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * M3 hazard rules from docs/04 §13 / docs/06 §6.1: portal endpoints pair up,
+ * dynamic hazards stay in bounds, do not overlap fixed entities, and keep the
+ * spawn area clear.
+ */
+function validateHazards(level: LevelDef, parsed: ParsedLevel): LevelValidationIssue[] {
+  const issues: LevelValidationIssue[] = [];
+  const width = parsed.width;
+  const inBounds = (cell: Vec): boolean =>
+    cell.x >= 0 && cell.y >= 0 && cell.x < parsed.width && cell.y < parsed.height;
+  const staticKeys = new Set(parsed.walls.map((wall) => cellKeyFor(width, wall)));
+  const occupied = new Map<string, string>();
+  const seenIds = new Map<string, string>();
+
+  for (const list of collectEntityLists(parsed)) {
+    for (const cell of list.cells) {
+      occupied.set(cellKeyFor(width, cell), `${list.label} at ${describeHazardCell(cell)}`);
+    }
+  }
+
+  const claim = (cell: Vec, label: string, allowStaticWall = false): void => {
+    if (!inBounds(cell)) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `${label} at ${describeHazardCell(cell)} is outside the ${parsed.width}x${parsed.height} map`,
+        ),
+      );
+      return;
+    }
+
+    const key = cellKeyFor(width, cell);
+
+    if (!allowStaticWall && staticKeys.has(key)) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `${label} at ${describeHazardCell(cell)} overlaps a static wall`,
+        ),
+      );
+      return;
+    }
+
+    const existing = occupied.get(key);
+
+    if (existing) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `${label} at ${describeHazardCell(cell)} overlaps ${existing}`,
+        ),
+      );
+      return;
+    }
+
+    occupied.set(key, `${label} at ${describeHazardCell(cell)}`);
+  };
+
+  const claimDanger = (cell: Vec, label: string): void => {
+    claim(cell, label);
+
+    if (inBounds(cell) && manhattan(cell, parsed.spawn) <= HAZARD_MIN_SPAWN_DISTANCE) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `${label} at ${describeHazardCell(cell)} is within ${HAZARD_MIN_SPAWN_DISTANCE} cells of spawn ${describeHazardCell(parsed.spawn)}`,
+        ),
+      );
+    }
+  };
+
+  const paired = new Map<string, number>();
+
+  for (const portal of parsed.portals) {
+    paired.set(portal.pair, (paired.get(portal.pair) ?? 0) + 1);
+  }
+
+  for (const [pair, count] of paired) {
+    if (count !== 2) {
+      issues.push(
+        issue(
+          level.id,
+          'portal-pair',
+          `Portal pair "${pair}" has ${count} endpoint${count === 1 ? '' : 's'}; expected exactly 2`,
+        ),
+      );
+    }
+  }
+
+  for (const mine of parsed.mines) {
+    if (manhattan(mine, parsed.spawn) <= HAZARD_MIN_SPAWN_DISTANCE) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `Mine at ${describeHazardCell(mine)} is within ${HAZARD_MIN_SPAWN_DISTANCE} cells of spawn ${describeHazardCell(parsed.spawn)}`,
+        ),
+      );
+    }
+  }
+
+  const defs = level.hazards;
+  const mineCount = parsed.mines.length + defs.filter((hazard) => hazard.type === 'mine').length;
+  const laserCount = defs.filter((hazard) => hazard.type === 'laser').length;
+  const blockCount = defs.filter((hazard) => hazard.type === 'moving-block').length;
+
+  if (mineCount > MAX_MINES_PER_BOARD) {
+    issues.push(
+      issue(
+        level.id,
+        'hazard-invalid',
+        `Board has ${mineCount} mines; limit is ${MAX_MINES_PER_BOARD}`,
+      ),
+    );
+  }
+
+  if (laserCount > MAX_LASERS) {
+    issues.push(
+      issue(level.id, 'hazard-invalid', `Board has ${laserCount} lasers; limit is ${MAX_LASERS}`),
+    );
+  }
+
+  if (blockCount > MAX_MOVING_BLOCKS) {
+    issues.push(
+      issue(
+        level.id,
+        'hazard-invalid',
+        `Board has ${blockCount} moving walls; limit is ${MAX_MOVING_BLOCKS}`,
+      ),
+    );
+  }
+
+  for (const hazard of defs) {
+    if (seenIds.has(hazard.id)) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `Duplicate hazard id "${hazard.id}" (also used by ${seenIds.get(hazard.id)})`,
+        ),
+      );
+    } else {
+      seenIds.set(hazard.id, hazard.type);
+    }
+
+    if (hazard.type === 'mine') {
+      claimDanger(hazard.cell, `Mine "${hazard.id}"`);
+      continue;
+    }
+
+    if (hazard.type === 'laser') {
+      const xs = hazard.cells.map((cell) => cell.x);
+      const ys = hazard.cells.map((cell) => cell.y);
+      const vertical = xs.every((x) => x === xs[0]);
+      const horizontal = ys.every((y) => y === ys[0]);
+
+      if (!vertical && !horizontal) {
+        issues.push(
+          issue(
+            level.id,
+            'hazard-invalid',
+            `Laser "${hazard.id}" must be a straight horizontal or vertical segment`,
+          ),
+        );
+      } else if (vertical && !contiguous(ys)) {
+        issues.push(
+          issue(level.id, 'hazard-invalid', `Laser "${hazard.id}" cells must be contiguous`),
+        );
+      } else if (horizontal && !contiguous(xs)) {
+        issues.push(
+          issue(level.id, 'hazard-invalid', `Laser "${hazard.id}" cells must be contiguous`),
+        );
+      }
+
+      for (const cell of hazard.cells) {
+        claimDanger(cell, `Laser "${hazard.id}"`);
+      }
+
+      continue;
+    }
+
+    const horizontal = hazard.axis === 'horizontal';
+    const axisValid = horizontal
+      ? hazard.from.y === hazard.to.y && hazard.from.x !== hazard.to.x
+      : hazard.from.x === hazard.to.x && hazard.from.y !== hazard.to.y;
+
+    if (!axisValid) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `Moving wall "${hazard.id}" from/to must differ along its ${hazard.axis} axis`,
+        ),
+      );
+      continue;
+    }
+
+    const distance = manhattan(hazard.from, hazard.to);
+    const travel = movingBlockTravel(hazard);
+
+    if (distance < Math.max(1, hazard.length) - 1) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `Moving wall "${hazard.id}" is longer than its from→to travel band`,
+        ),
+      );
+      continue;
+    }
+
+    const sweep = new Set<number>();
+    let outOfBounds = false;
+
+    for (let offset = 0; offset <= travel; offset += 1) {
+      for (const cell of movingBlockCellsAt(hazard, offset)) {
+        if (!inBounds(cell)) {
+          outOfBounds = true;
+          break;
+        }
+
+        sweep.add(cell.y * width + cell.x);
+      }
+
+      if (outOfBounds) {
+        break;
+      }
+    }
+
+    if (outOfBounds) {
+      issues.push(
+        issue(
+          level.id,
+          'hazard-invalid',
+          `Moving wall "${hazard.id}" sweeps outside the ${parsed.width}x${parsed.height} map`,
+        ),
+      );
+      continue;
+    }
+
+    for (const key of sweep) {
+      const cell = { x: key % width, y: Math.floor(key / width) };
+      claimDanger(cell, `Moving wall "${hazard.id}"`);
+    }
+  }
+
+  return issues;
+}
+
 function validateObjectiveRules(level: LevelDef): LevelValidationIssue[] {
   const issues: LevelValidationIssue[] = [];
 
@@ -369,6 +655,7 @@ export function validateLevel(level: LevelDef): LevelValidationIssue[] {
 
   return [
     ...validateParsedLevel(level.id, parsed, { wrap: level.wrap }),
+    ...validateHazards(level, parsed),
     ...validateObjectiveRules(level),
   ];
 }

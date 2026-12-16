@@ -69,6 +69,55 @@ export const powerUpSpawnConfigSchema = z.object({
 
 export type PowerUpSpawnConfig = z.infer<typeof powerUpSpawnConfigSchema>;
 
+export const cellSchema = z.object({
+  x: z.number().int().nonnegative(),
+  y: z.number().int().nonnegative(),
+});
+
+export type HazardType = 'mine' | 'laser' | 'moving-block';
+
+export const mineHazardSchema = z.object({
+  type: z.literal('mine'),
+  id: z.string().min(1),
+  cell: cellSchema,
+});
+
+export const laserHazardSchema = z.object({
+  type: z.literal('laser'),
+  id: z.string().min(1),
+  cells: z.array(cellSchema).min(2),
+  warnSec: z.number().positive(),
+  activeSec: z.number().positive(),
+  cooldownSec: z.number().nonnegative(),
+  offsetSec: z.number().nonnegative().default(0),
+});
+
+export const movingBlockHazardSchema = z.object({
+  type: z.literal('moving-block'),
+  id: z.string().min(1),
+  length: z.number().int().positive(),
+  from: cellSchema,
+  to: cellSchema,
+  axis: z.enum(['horizontal', 'vertical']),
+  periodSec: z.number().positive(),
+});
+
+/**
+ * Dynamic hazards live in level data (`hazards`) while static walls, phase
+ * walls, conveyors, portals and ASCII mines are authored directly in the map.
+ * Both routes feed the same runtime `HazardState`.
+ */
+export const hazardDefSchema = z.discriminatedUnion('type', [
+  mineHazardSchema,
+  laserHazardSchema,
+  movingBlockHazardSchema,
+]);
+
+export type HazardDef = z.infer<typeof hazardDefSchema>;
+export type MineHazardDef = z.infer<typeof mineHazardSchema>;
+export type LaserHazardDef = z.infer<typeof laserHazardSchema>;
+export type MovingBlockHazardDef = z.infer<typeof movingBlockHazardSchema>;
+
 /**
  * ASCII maps may be authored either as a multiline string or as an array of
  * rows. The schema normalises both forms to `string[]` so parsing and level
@@ -110,6 +159,8 @@ export const levelDefSchema = z.object({
     .union([z.array(powerUpIdSchema), z.literal('none'), z.literal('all')])
     .default('none'),
   powerUpSpawn: powerUpSpawnConfigSchema.optional(),
+  /** Dynamic hazards (lasers, moving walls, optionally fixed mines). */
+  hazards: z.array(hazardDefSchema).default([]),
   /**
    * Explicit opt-in to boundary wrapping. The board edge is otherwise a solid
    * wall; M3 owns the gameplay modifier, but levels declare the intent now so
